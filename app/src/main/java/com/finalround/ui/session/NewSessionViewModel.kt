@@ -13,6 +13,7 @@ import com.finalround.domain.PlayerListValidator
 import com.finalround.domain.PlayerValidationResult
 import com.finalround.domain.ProfileId
 import com.finalround.domain.SessionFactory
+import com.finalround.domain.SessionNameRules
 import com.finalround.ui.common.UiEvent
 import com.finalround.ui.common.appViewModelFactory
 import com.finalround.ui.nav.Destination
@@ -48,13 +49,20 @@ data class NewSessionUiState(
     val validation: PlayerValidationResult = NO_ERRORS,
     /** True while `SessionRepository.create` is running; confirm is ignored meanwhile. */
     val isCreating: Boolean = false,
+    /** Optional session name as typed. Blank means no name. */
+    val sessionName: String = "",
+    /** True once confirm was attempted and [sessionName] is over [SessionNameRules.NAME_MAX]. */
+    val sessionNameTooLong: Boolean = false,
 ) {
     val canAddPlayer: Boolean get() = playerNames.size < PlayerListValidator.PLAYER_COUNT_RANGE.last
     val canRemovePlayer: Boolean get() = playerNames.size > PlayerListValidator.PLAYER_COUNT_RANGE.first
     val canConfirm: Boolean get() = profile is ProfileLoad.Loaded && !isCreating
 
     /** Count of errors for the "Fix N errors" live-region announcement. */
-    val errorCount: Int get() = validation.nameErrors.size + (if (validation.countError != null) 1 else 0)
+    val errorCount: Int
+        get() = validation.nameErrors.size +
+            (if (validation.countError != null) 1 else 0) +
+            (if (sessionNameTooLong) 1 else 0)
 
     companion object {
         val NO_ERRORS = PlayerValidationResult(countError = null, nameErrors = emptyMap())
@@ -101,12 +109,15 @@ class NewSessionViewModel(
         savedStateHandle.getStateFlow(KEY_PLAYER_NAMES, arrayListOf("")),
         savedStateHandle.getStateFlow(KEY_SHOW_ERRORS, false),
         isCreating,
-    ) { profile, names, showErrors, creating ->
+        savedStateHandle.getStateFlow(KEY_SESSION_NAME, ""),
+    ) { profile, names, showErrors, creating, sessionName ->
         NewSessionUiState(
             profile = profile,
             playerNames = names,
             validation = if (showErrors) PlayerListValidator.validate(names) else NewSessionUiState.NO_ERRORS,
             isCreating = creating,
+            sessionName = sessionName,
+            sessionNameTooLong = showErrors && SessionNameRules.isTooLong(sessionName),
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, NewSessionUiState())
 
@@ -120,6 +131,10 @@ class NewSessionViewModel(
 
     private fun setNames(value: List<String>) {
         savedStateHandle[KEY_PLAYER_NAMES] = ArrayList(value)
+    }
+
+    fun onSessionNameChange(name: String) {
+        savedStateHandle[KEY_SESSION_NAME] = name
     }
 
     fun onPlayerNameChange(index: Int, name: String) {
@@ -154,12 +169,14 @@ class NewSessionViewModel(
 
         savedStateHandle[KEY_SHOW_ERRORS] = true
         val playerNames = names.toList()
+        val sessionName = savedStateHandle.get<String>(KEY_SESSION_NAME).orEmpty()
         if (!PlayerListValidator.validate(playerNames).isValid) return
+        if (SessionNameRules.isTooLong(sessionName)) return
 
         isCreating.value = true
         viewModelScope.launch {
             try {
-                val session = SessionFactory.create(profile, playerNames, clock())
+                val session = SessionFactory.create(profile, playerNames, clock(), sessionName)
                 val sessionId = sessionRepository.create(session)
                 events.send(UiEvent.Navigate(Destination.ScoreEntry(sessionId.value), popCurrent = true))
             } catch (e: CancellationException) {
@@ -197,6 +214,7 @@ class NewSessionViewModel(
         const val ARG_PROFILE_ID = "profileId"
         internal const val KEY_PLAYER_NAMES = "playerNames"
         internal const val KEY_SHOW_ERRORS = "showErrors"
+        internal const val KEY_SESSION_NAME = "sessionName"
 
         const val MSG_CREATE_FAILED = "Couldn't start the game."
         const val MSG_PROFILE_MISSING = "This game no longer exists"

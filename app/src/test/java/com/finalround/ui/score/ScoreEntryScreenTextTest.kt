@@ -26,7 +26,7 @@ class ScoreEntryScreenTextTest {
         ScoreEntryText.RETRY shouldBe "Retry"
         listOf(
             ScoreEntryText.DEFAULT_TITLE,
-            ScoreEntryText.PLAYER_COLUMN,
+            ScoreEntryText.CATEGORY_COLUMN,
             ScoreEntryText.WHO_WON,
             ScoreEntryText.EMPTY_DIALOG_TITLE,
         ).forEach { it shouldNotContainIgnoringCase "total" }

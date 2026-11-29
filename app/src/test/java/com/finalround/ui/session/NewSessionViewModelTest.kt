@@ -11,6 +11,7 @@ import com.finalround.domain.ProfileId
 import com.finalround.domain.RoundMode
 import com.finalround.domain.ScoringCategory
 import com.finalround.domain.SessionId
+import com.finalround.domain.SessionNameRules
 import com.finalround.domain.SessionStatus
 import com.finalround.fakes.FakeProfileRepository
 import com.finalround.fakes.FakeSessionRepository
@@ -190,6 +191,45 @@ class NewSessionViewModelTest {
         val id: SessionId = sessions.sessions.keys.single()
         events shouldContainExactly listOf(UiEvent.Navigate(Destination.ScoreEntry(id.value), popCurrent = true))
         vm.uiState.value.isCreating shouldBe false
+    }
+
+    @Test
+    fun sessionNameIsOptionalAndTrimmed() = runTest {
+        val unnamed = vm()
+        unnamed.enterNames("Ann")
+        unnamed.onSessionNameChange("   ")
+        unnamed.confirm()
+        sessions.createCalls.single().sessionName shouldBe null
+
+        val named = vm()
+        named.enterNames("Ann")
+        named.onSessionNameChange("  Friday night rematch ")
+        named.uiState.value.sessionName shouldBe "  Friday night rematch "
+        named.confirm()
+        sessions.createCalls.last().sessionName shouldBe "Friday night rematch"
+        sessions.sessions.values.last().title shouldBe "Friday night rematch"
+    }
+
+    @Test
+    fun tooLongSessionNameBlocksCreationUntilFixed() = runTest {
+        val vm = vm()
+        val events = collectEvents(vm)
+        vm.enterNames("Ann")
+        vm.onSessionNameChange("x".repeat(SessionNameRules.NAME_MAX + 1))
+
+        // Hidden until the first confirm.
+        vm.uiState.value.sessionNameTooLong shouldBe false
+        vm.confirm()
+
+        sessions.createCalls.shouldBeEmpty()
+        events.shouldBeEmpty()
+        vm.uiState.value.sessionNameTooLong shouldBe true
+        vm.uiState.value.errorCount shouldBe 1
+
+        vm.onSessionNameChange("x".repeat(SessionNameRules.NAME_MAX))
+        vm.uiState.value.sessionNameTooLong shouldBe false
+        vm.confirm()
+        sessions.createCalls.single().sessionName shouldBe "x".repeat(SessionNameRules.NAME_MAX)
     }
 
     @Test

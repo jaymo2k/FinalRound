@@ -10,9 +10,17 @@ object SessionFactory {
      * trims [playerNames], and creates one empty (`null`) Score_Entry per
      * player × category × round. Single-tally sessions use one implicit round, number 1.
      *
-     * Callers are expected to validate [playerNames] with `PlayerListValidator` first.
+     * [sessionName] is trimmed; blank becomes null (no name).
+     *
+     * Callers are expected to validate [playerNames] with `PlayerListValidator` and
+     * [sessionName] with [SessionNameRules] first.
      */
-    fun create(profile: GameProfile, playerNames: List<String>, createdAt: Instant): NewSession {
+    fun create(
+        profile: GameProfile,
+        playerNames: List<String>,
+        createdAt: Instant,
+        sessionName: String? = null,
+    ): NewSession {
         val trimmedNames = playerNames.map { it.trim() }
         val categoryNames = profile.categories.map { it.name }
         val rounds = 1..(profile.roundCount ?: 1)
@@ -37,6 +45,7 @@ object SessionFactory {
             scores = scores,
             status = SessionStatus.IN_PROGRESS,
             createdAt = createdAt,
+            sessionName = SessionNameRules.normalize(sessionName),
         )
     }
 }

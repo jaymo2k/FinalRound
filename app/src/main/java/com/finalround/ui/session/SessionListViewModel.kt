@@ -107,7 +107,7 @@ class SessionListViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _events.send(UiEvent.ShowMessage(deleteFailedMessage(session.gameName)))
+                _events.send(UiEvent.ShowMessage(deleteFailedMessage(session.title)))
                 return@launch
             }
             if (lastOpen == session.id) {

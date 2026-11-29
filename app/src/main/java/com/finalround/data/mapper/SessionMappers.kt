@@ -40,6 +40,7 @@ fun SessionWithChildren.toDomain(): GameSession = GameSession(
     scores = scores.associate { ScoreKey(PlayerId(it.playerId), CategoryId(it.categoryId), it.round) to it.value },
     status = session.status,
     createdAt = Instant.ofEpochMilli(session.createdAtEpochMs),
+    sessionName = session.sessionName,
 )
 
 /** Maps a session list row. Player names are ordered by `position`. */
@@ -49,6 +50,7 @@ fun SessionSummaryRow.toDomain(): SessionSummary = SessionSummary(
     playerNames = players.sortedBy { it.position }.map { it.name },
     createdAt = Instant.ofEpochMilli(createdAtEpochMs),
     status = status,
+    sessionName = sessionName,
 )
 
 // ---- Domain -> entity (insert path for SessionRepository.create) ----
@@ -65,6 +67,7 @@ fun NewSession.toSessionEntity(): SessionEntity = SessionEntity(
     winRule = winRule,
     status = status,
     createdAtEpochMs = createdAt.toEpochMilli(),
+    sessionName = sessionName,
 )
 
 /** Category rows with `position` from list order. */

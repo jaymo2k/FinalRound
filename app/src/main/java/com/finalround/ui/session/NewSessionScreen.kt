@@ -68,6 +68,7 @@ import com.finalround.domain.PlayerNameError
 import com.finalround.domain.PlayerValidationResult
 import com.finalround.domain.ProfileId
 import com.finalround.domain.RoundMode
+import com.finalround.domain.SessionNameRules
 import com.finalround.ui.common.UiEvent
 import com.finalround.ui.theme.FinalRoundTheme
 import kotlinx.coroutines.launch
@@ -77,6 +78,7 @@ object NewSessionTestTags {
     const val CONFIRM = "newSession_confirm"
     const val ADD_PLAYER = "newSession_addPlayer"
     const val ERROR_SUMMARY = "newSession_errorSummary"
+    const val SESSION_NAME = "newSession_sessionName"
     fun nameField(index: Int) = "newSession_name_$index"
     fun removeButton(index: Int) = "newSession_remove_$index"
 }
@@ -122,6 +124,7 @@ fun NewSessionRoute(
 
     NewSessionScreen(
         uiState = uiState,
+        onSessionNameChange = viewModel::onSessionNameChange,
         onPlayerNameChange = viewModel::onPlayerNameChange,
         onAddPlayer = viewModel::addPlayer,
         onRemovePlayer = viewModel::removePlayer,
@@ -152,6 +155,7 @@ fun NewSessionScreen(
     onNavigateUp: () -> Unit,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    onSessionNameChange: (String) -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier,
@@ -185,6 +189,7 @@ fun NewSessionScreen(
                 ProfileLoad.Failed -> CenteredMessage(NewSessionViewModel.MSG_PROFILE_LOAD_FAILED)
                 is ProfileLoad.Loaded -> PlayerForm(
                     uiState = uiState,
+                    onSessionNameChange = onSessionNameChange,
                     onPlayerNameChange = onPlayerNameChange,
                     onAddPlayer = onAddPlayer,
                     onRemovePlayer = onRemovePlayer,
@@ -205,6 +210,7 @@ private fun CenteredMessage(text: String) {
 @Composable
 private fun PlayerForm(
     uiState: NewSessionUiState,
+    onSessionNameChange: (String) -> Unit,
     onPlayerNameChange: (Int, String) -> Unit,
     onAddPlayer: () -> Unit,
     onRemovePlayer: (Int) -> Unit,
@@ -214,18 +220,29 @@ private fun PlayerForm(
     val focusManager = LocalFocusManager.current
     // At most 12 rows, so a plain scrolling Column keeps every field composed and focusable.
     val focusRequesters = remember(names.size) { List(names.size) { FocusRequester() } }
+    val sessionNameFocus = remember { FocusRequester() }
+    // Player row index to focus, or SESSION_NAME_FOCUS for the session name field.
     var pendingFocus by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(pendingFocus, focusRequesters) {
         val index = pendingFocus ?: return@LaunchedEffect
         // A newly added row may not be in uiState yet; keep the request until it is.
-        val requester = focusRequesters.getOrNull(index) ?: return@LaunchedEffect
+        val requester = if (index == SESSION_NAME_FOCUS) {
+            sessionNameFocus
+        } else {
+            focusRequesters.getOrNull(index) ?: return@LaunchedEffect
+        }
         requester.requestFocus()
         pendingFocus = null
     }
 
     val confirm = {
-        val firstInvalid = PlayerListValidator.validate(names).nameErrors.keys.minOrNull()
+        // The session name field sits above the players, so it is focused first.
+        val firstInvalid = if (SessionNameRules.isTooLong(uiState.sessionName)) {
+            SESSION_NAME_FOCUS
+        } else {
+            PlayerListValidator.validate(names).nameErrors.keys.minOrNull()
+        }
         if (firstInvalid != null) pendingFocus = firstInvalid else focusManager.clearFocus()
         onConfirm()
     }
@@ -238,6 +255,31 @@ private fun PlayerForm(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            OutlinedTextField(
+                value = uiState.sessionName,
+                onValueChange = onSessionNameChange,
+                label = { Text(SESSION_NAME_LABEL) },
+                placeholder = { Text(SESSION_NAME_PLACEHOLDER) },
+                singleLine = true,
+                isError = uiState.sessionNameTooLong,
+                supportingText = if (uiState.sessionNameTooLong) {
+                    { Text(sessionNameErrorMessage()) }
+                } else {
+                    null
+                },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Next,
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(sessionNameFocus)
+                    .testTag(NewSessionTestTags.SESSION_NAME),
+            )
+
             Text(
                 text = "Players",
                 style = MaterialTheme.typography.titleMedium,
@@ -387,6 +429,15 @@ internal fun countErrorMessage(error: PlayerCountError): String = when (error) {
     PlayerCountError.TOO_FEW -> "Add at least ${PlayerListValidator.PLAYER_COUNT_RANGE.first} player"
     PlayerCountError.TOO_MANY -> "Use at most ${PlayerListValidator.PLAYER_COUNT_RANGE.last} players"
 }
+
+/** Sentinel for [PlayerForm]'s pending focus: the session name field rather than a player row. */
+private const val SESSION_NAME_FOCUS = -1
+
+internal const val SESSION_NAME_LABEL = "Session name (optional)"
+internal const val SESSION_NAME_PLACEHOLDER = "e.g. Friday night rematch"
+
+internal fun sessionNameErrorMessage(): String =
+    "Use ${SessionNameRules.NAME_MAX} characters or fewer"
 
 internal fun errorSummary(count: Int): String =
     if (count == 1) "Fix 1 error to start" else "Fix $count errors to start"

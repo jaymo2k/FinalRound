@@ -69,6 +69,7 @@ class FakeSessionRepository(initial: List<GameSession> = emptyList()) : SessionR
             SessionSummary(
                 id = s.id,
                 gameName = s.gameName,
+                sessionName = s.sessionName,
                 playerNames = s.players.map { it.name },
                 createdAt = s.createdAt,
                 status = s.status,
@@ -94,6 +95,7 @@ class FakeSessionRepository(initial: List<GameSession> = emptyList()) : SessionR
             id = id,
             sourceProfileId = session.sourceProfileId,
             gameName = session.gameName,
+            sessionName = session.sessionName,
             categories = categories,
             roundMode = session.roundMode,
             roundCount = session.roundCount,

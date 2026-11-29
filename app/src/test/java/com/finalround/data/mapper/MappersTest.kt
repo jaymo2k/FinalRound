@@ -76,6 +76,7 @@ class MappersTest {
             playerNames = players,
             scores = scores,
             createdAt = createdAt,
+            sessionName = "Friday night",
         )
 
         // Simulate what Room returns: assigned ids, and child lists in arbitrary order.
@@ -94,6 +95,8 @@ class MappersTest {
         session.id shouldBe SessionId(sessionId)
         session.sourceProfileId shouldBe ProfileId(3)
         session.gameName shouldBe "Wingspan"
+        session.sessionName shouldBe "Friday night"
+        session.title shouldBe "Friday night"
         session.categories.map { it.id.value to it.name } shouldBe listOf(901L to "Birds", 900L to "Eggs")
         session.players.map { it.id.value to it.name } shouldBe listOf(501L to "Ana", 500L to "Bo")
         session.roundMode shouldBe RoundMode.ROUND_BASED
@@ -140,10 +143,13 @@ class MappersTest {
             gameName = "Catan",
             status = SessionStatus.FINISHED,
             createdAtEpochMs = 5,
+            sessionName = "Rematch",
             players = newSession.toPlayerEntities(7).reversed(),
         )
         val summary = row.toDomain()
         summary.id shouldBe SessionId(7)
+        summary.sessionName shouldBe "Rematch"
+        summary.title shouldBe "Rematch"
         summary.playerNames shouldBe listOf("Cy", "Ana", "Bo")
         summary.createdAt shouldBe Instant.ofEpochMilli(5)
         summary.status shouldBe SessionStatus.FINISHED

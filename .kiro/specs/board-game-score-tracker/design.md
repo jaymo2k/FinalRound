@@ -297,9 +297,15 @@ Each category row has "Move up" and "Move down" icon buttons with content descri
 
 `ScoreGrid.cellsFor(session, round): List<List<ScoreKey>>` returns one row per Player in player order. Each row has one key per Scoring_Category in session order. The screen renders exactly this model. `A11yLabels.cell(player, category, round?)`, `A11yLabels.increment(...)`, and `A11yLabels.decrement(...)` build the screen reader strings (4.4, 5.7).
 
+#### Session name
+
+- A session can have an optional name (e.g. "Friday night rematch"), entered on the new-session screen above the player list. It is trimmed, blank means none, and it is limited to 50 characters (`SessionNameRules`).
+- Stored in `sessions.session_name` (nullable, schema v2, added by `AutoMigration(1, 2)`).
+- `GameSession.title` / `SessionSummary.title` is the session name, falling back to the game name. It is the title on the session list, score entry, and final score screens. A named session's list row also shows the game name.
+
 #### Score entry layout (4.1–4.6)
 
-- Rows are Players and columns are Scoring_Categories. The grid is a horizontally scrollable `LazyColumn`: each row is a `Row` with a sticky player name and one `ScoreCell` per category. With 30 categories it scrolls horizontally, and with 12 players it scrolls vertically.
+- Rows are Scoring_Categories and columns are Players. The grid is a horizontally scrollable `LazyColumn`: each row is a `Row` with a sticky category name and one `ScoreCell` per player. With 12 players it scrolls horizontally, and with 30 categories it scrolls vertically. The screen transposes the player-major `ScoreGrid.cellsFor` output for display.
 - Round-based sessions show a `ScrollableTabRow` above the grid with tabs "Round 1" … "Round N". A heading "Round k of N" shows the current round (4.3). The selected round lives in `SavedStateHandle`.
 - No totals are shown anywhere on this screen (4.6). The "Who Won" button sits in a bottom bar (8.1).
 

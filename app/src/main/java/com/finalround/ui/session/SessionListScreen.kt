@@ -279,7 +279,7 @@ fun SessionListScreen(
 
     uiState.pendingDelete?.let { session ->
         DeleteSessionDialog(
-            gameName = session.gameName,
+            gameName = session.title,
             dateText = SessionListText.date(session.createdAt, locale, zone),
             onConfirm = onDeleteConfirmed,
             onDismiss = onDeleteCancelled,
@@ -317,11 +317,20 @@ private fun SessionRow(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = session.gameName,
+                text = session.title,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // A named session still shows which game it is.
+            if (session.sessionName != null) {
+                Text(
+                    text = session.gameName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
                 text = SessionListText.players(session.playerNames),
                 style = MaterialTheme.typography.bodyMedium,
@@ -348,7 +357,7 @@ private fun SessionRow(
             onClick = onDelete,
             modifier = Modifier.testTag(SessionListTestTags.deleteButton(session.id)),
         ) {
-            Icon(Icons.Filled.Delete, contentDescription = SessionListText.delete(session.gameName))
+            Icon(Icons.Filled.Delete, contentDescription = SessionListText.delete(session.title))
         }
     }
 }
@@ -428,6 +437,7 @@ private fun SessionListScreenPreview() {
                         playerNames = listOf("Ada", "Grace", "Linus"),
                         createdAt = Instant.parse("2026-03-04T19:30:00Z"),
                         status = SessionStatus.IN_PROGRESS,
+                        sessionName = "Friday night rematch",
                     ),
                     SessionSummary(
                         id = SessionId(1),

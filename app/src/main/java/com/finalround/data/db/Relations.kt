@@ -34,6 +34,7 @@ data class SessionSummaryRow(
     @ColumnInfo(name = "game_name") val gameName: String,
     val status: com.finalround.domain.SessionStatus,
     @ColumnInfo(name = "created_at_epoch_ms") val createdAtEpochMs: Long,
+    @ColumnInfo(name = "session_name") val sessionName: String?,
     @Relation(parentColumn = "id", entityColumn = "session_id")
     val players: List<SessionPlayerEntity>,
 )

@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.Flow
 interface SessionDao {
     /** Unsorted; the UI sorts with Sorting.sessionsNewestFirst. */
     @Transaction
-    @Query("SELECT id, game_name, status, created_at_epoch_ms FROM sessions")
+    @Query("SELECT id, game_name, status, created_at_epoch_ms, session_name FROM sessions")
     fun observeSummaries(): Flow<List<SessionSummaryRow>>
 
     @Transaction

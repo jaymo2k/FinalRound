@@ -188,7 +188,7 @@ fun FinalScoreScreen(
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-    val title = (uiState as? FinalScoreUiState.Loaded)?.session?.gameName ?: "Final scores"
+    val title = (uiState as? FinalScoreUiState.Loaded)?.session?.title ?: "Final scores"
     Scaffold(
         modifier = modifier,
         topBar = {

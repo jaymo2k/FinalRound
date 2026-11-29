@@ -64,8 +64,13 @@ data class GameSession(
     val scores: Map<ScoreKey, Int?>,
     val status: SessionStatus,
     val createdAt: Instant,
+    /** Optional user-given name for this play-through, trimmed; null when not named. */
+    val sessionName: String? = null,
 ) {
     val rounds: IntRange get() = 1..(roundCount ?: 1)
+
+    /** What to show as this session's title: its own name, else the game name. */
+    val title: String get() = sessionName ?: gameName
 }
 
 /**
@@ -93,6 +98,8 @@ data class NewSession(
     val scores: Map<NewScoreKey, Int?>,
     val status: SessionStatus = SessionStatus.IN_PROGRESS,
     val createdAt: Instant,
+    /** Optional user-given name, trimmed; null when not named. */
+    val sessionName: String? = null,
 ) {
     val rounds: IntRange get() = 1..(roundCount ?: 1)
 }
@@ -111,4 +118,9 @@ data class SessionSummary(
     val playerNames: List<String>,
     val createdAt: Instant,
     val status: SessionStatus,
-)
+    /** Optional user-given name; null when not named. */
+    val sessionName: String? = null,
+) {
+    /** What to show as this session's title: its own name, else the game name. */
+    val title: String get() = sessionName ?: gameName
+}

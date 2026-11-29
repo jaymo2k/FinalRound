@@ -14,8 +14,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
+import com.finalround.ui.common.SCROLLBAR_THICKNESS
+import com.finalround.ui.common.Scrollbar
+import com.finalround.ui.common.metrics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -77,7 +85,7 @@ object ScoreEntryText {
     const val DEFAULT_TITLE = "Scores"
     const val NAVIGATE_BACK = "Navigate back"
     const val LOADING = "Loading scores"
-    const val PLAYER_COLUMN = "Player"
+    const val CATEGORY_COLUMN = "Category"
     const val WHO_WON = "Who Won"
     const val EMPTY_DIALOG_TITLE = "Some scores are empty"
     const val CONTINUE = "Continue"
@@ -102,6 +110,8 @@ object ScoreEntryText {
 /** Test tags for Compose UI tests (task 11.8). */
 object ScoreEntryTestTags {
     const val GRID = "scoreEntry_grid"
+    const val VERTICAL_SCROLLBAR = "scoreEntry_verticalScrollbar"
+    const val HORIZONTAL_SCROLLBAR = "scoreEntry_horizontalScrollbar"
     const val LOADING = "scoreEntry_loading"
     const val ROUND_TABS = "scoreEntry_roundTabs"
     const val ROUND_HEADING = "scoreEntry_roundHeading"
@@ -110,7 +120,7 @@ object ScoreEntryTestTags {
     const val EMPTY_DIALOG_CONTINUE = "scoreEntry_emptyDialogContinue"
     const val EMPTY_DIALOG_BACK = "scoreEntry_emptyDialogBack"
     fun roundTab(round: Int) = "scoreEntry_roundTab_$round"
-    fun playerRow(playerId: PlayerId) = "scoreEntry_row_${playerId.value}"
+    fun categoryRow(categoryId: CategoryId) = "scoreEntry_row_${categoryId.value}"
     fun cell(key: ScoreKey) =
         "scoreEntry_cell_${key.playerId.value}_${key.categoryId.value}_${key.round}"
 }
@@ -118,8 +128,8 @@ object ScoreEntryTestTags {
 /** Width of the sticky player-name column. */
 private val NAME_COLUMN_WIDTH = 120.dp
 
-/** Width of one category column: the 120dp field plus the 48dp Stepper, with a gap. */
-private val CELL_COLUMN_WIDTH = 180.dp
+/** Width of one player column: the score field plus the Stepper, with 4dp padding each side. */
+private val CELL_COLUMN_WIDTH = SCORE_FIELD_WIDTH + SCORE_STEPPER_WIDTH + 8.dp
 
 // ---------------------------------------------------------------------------------------------
 // Route: binds the ViewModel to the stateless screen
@@ -195,7 +205,7 @@ fun ScoreEntryRoute(
  * Score_Entry_Screen (Req 4.1–4.6, 6.6, 8.1, 8.3).
  *
  * Renders [ScoreEntryUiState.rows] (exactly `ScoreGrid.cellsFor(session, selectedRound)`) as
- * Player rows × Scoring_Category columns. The player-name column stays put while the category
+ * Scoring_Category rows × Player columns. The category-name column stays put while the player
  * columns scroll horizontally together; rows scroll vertically. Round-based sessions add a
  * round tab row and a "Round k of N" heading. No Player_Total is shown anywhere (4.6).
  */
@@ -219,7 +229,7 @@ fun ScoreEntryScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = session?.gameName ?: ScoreEntryText.DEFAULT_TITLE,
+                        text = session?.title ?: ScoreEntryText.DEFAULT_TITLE,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics { heading() },
@@ -327,9 +337,27 @@ private fun RoundSelector(
     )
 }
 
+/** One displayed grid row: a Scoring_Category and one cell per Player in player order. */
+private data class CategoryRowUi(
+    val category: ScoringCategory,
+    val cells: List<Pair<Player, ScoreCellUi>>,
+)
+
 /**
- * The grid. Each row is a sticky name cell plus a horizontally scrollable strip of cells; all
- * strips (and the header) share one [ScrollState], so the columns stay aligned.
+ * Transposes the player-major [rows] into category rows (categories down, players across).
+ * Categories keep session order (4.5); players keep session order.
+ */
+private fun categoryRows(categories: List<ScoringCategory>, rows: List<ScoreRowUi>): List<CategoryRowUi> =
+    categories.mapIndexed { index, category ->
+        CategoryRowUi(
+            category = category,
+            cells = rows.map { row -> row.player to row.cells[index] },
+        )
+    }
+
+/**
+ * The grid. Each row is a sticky category name plus a horizontally scrollable strip of player
+ * cells; all strips (and the header) share one [ScrollState], so the player columns stay aligned.
  */
 @Composable
 private fun ScoreGridTable(
@@ -342,31 +370,63 @@ private fun ScoreGridTable(
     val horizontalScroll = rememberScrollState()
     // Round is only part of the a11y label for round-based sessions (4.4).
     val labelRound = if (session.roundMode == RoundMode.ROUND_BASED) round else null
+    val categoryRows = remember(session.categories, rows) { categoryRows(session.categories, rows) }
+    val listState = rememberLazyListState()
+    val verticalMetrics by remember(listState) { derivedStateOf { listState.metrics() } }
+    val horizontalMetrics by remember(horizontalScroll) { derivedStateOf { horizontalScroll.metrics() } }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag(ScoreEntryTestTags.GRID),
-        contentPadding = PaddingValues(bottom = 16.dp),
-    ) {
-        stickyHeader(key = "header") {
-            CategoryHeader(session.categories, horizontalScroll)
-        }
-        // Keyed by player and round so no row state carries over between rounds.
-        items(rows, key = { "${it.player.id.value}_$round" }) { row ->
-            PlayerRow(
-                row = row,
-                labelRound = labelRound,
-                horizontalScroll = horizontalScroll,
-                onValueCommitted = onValueCommitted,
+    Column(modifier.fillMaxSize()) {
+        Row(Modifier.weight(1f)) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .testTag(ScoreEntryTestTags.GRID),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                stickyHeader(key = "header") {
+                    PlayerHeader(rows.map { it.player }, horizontalScroll)
+                }
+                // Keyed by category and round so no row state carries over between rounds.
+                items(categoryRows, key = { "${it.category.id.value}_$round" }) { row ->
+                    CategoryRow(
+                        row = row,
+                        labelRound = labelRound,
+                        horizontalScroll = horizontalScroll,
+                        onValueCommitted = onValueCommitted,
+                    )
+                    HorizontalDivider()
+                }
+            }
+            // Beside the grid rather than over it, so it never covers the last column's Stepper.
+            Scrollbar(
+                metrics = verticalMetrics,
+                orientation = Orientation.Vertical,
+                onScrollBy = { listState.dispatchRawDelta(it) },
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(SCROLLBAR_THICKNESS)
+                    .testTag(ScoreEntryTestTags.VERTICAL_SCROLLBAR),
             )
-            HorizontalDivider()
         }
+        // Spans only the scrolling player columns: starts after the sticky category column and
+        // stops before the vertical scrollbar.
+        Scrollbar(
+            metrics = horizontalMetrics,
+            orientation = Orientation.Horizontal,
+            onScrollBy = { horizontalScroll.dispatchRawDelta(it) },
+            modifier = Modifier
+                .padding(start = NAME_COLUMN_WIDTH, end = SCROLLBAR_THICKNESS)
+                .fillMaxWidth()
+                .height(SCROLLBAR_THICKNESS)
+                .testTag(ScoreEntryTestTags.HORIZONTAL_SCROLLBAR),
+        )
     }
 }
 
 @Composable
-private fun CategoryHeader(categories: List<ScoringCategory>, horizontalScroll: ScrollState) {
+private fun PlayerHeader(players: List<Player>, horizontalScroll: ScrollState) {
     Surface(tonalElevation = 2.dp) {
         Row(
             modifier = Modifier
@@ -374,11 +434,10 @@ private fun CategoryHeader(categories: List<ScoringCategory>, horizontalScroll: 
                 .heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HeaderText(ScoreEntryText.PLAYER_COLUMN, Modifier.width(NAME_COLUMN_WIDTH))
+            HeaderText(ScoreEntryText.CATEGORY_COLUMN, Modifier.width(NAME_COLUMN_WIDTH))
             Row(Modifier.horizontalScroll(horizontalScroll)) {
-                // Session order (4.5).
-                categories.forEach { category ->
-                    HeaderText(category.name, Modifier.width(CELL_COLUMN_WIDTH))
+                players.forEach { player ->
+                    HeaderText(player.name, Modifier.width(CELL_COLUMN_WIDTH))
                 }
             }
         }
@@ -398,8 +457,8 @@ private fun HeaderText(text: String, modifier: Modifier) {
 }
 
 @Composable
-private fun PlayerRow(
-    row: ScoreRowUi,
+private fun CategoryRow(
+    row: CategoryRowUi,
     labelRound: Int?,
     horizontalScroll: ScrollState,
     onValueCommitted: (ScoreKey, Int?) -> Unit,
@@ -407,12 +466,12 @@ private fun PlayerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag(ScoreEntryTestTags.playerRow(row.player.id)),
+            .testTag(ScoreEntryTestTags.categoryRow(row.category.id)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(modifier = Modifier.width(NAME_COLUMN_WIDTH)) {
             Text(
-                text = row.player.name,
+                text = row.category.name,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -424,11 +483,11 @@ private fun PlayerRow(
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            row.cells.forEach { cell ->
+            row.cells.forEach { (player, cell) ->
                 // ScoreCell keeps local state with plain remember; key it by its entry.
                 key(cell.key) {
                     ScoreCell(
-                        playerName = row.player.name,
+                        playerName = player.name,
                         categoryName = cell.categoryName,
                         storedValue = cell.value,
                         onValueCommitted = { value -> onValueCommitted(cell.key, value) },

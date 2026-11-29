@@ -68,6 +68,8 @@ data class SessionEntity(
     @ColumnInfo(name = "win_rule") val winRule: WinRule,
     val status: SessionStatus,
     @ColumnInfo(name = "created_at_epoch_ms") val createdAtEpochMs: Long,
+    /** Optional user-given session name (added in schema v2). */
+    @ColumnInfo(name = "session_name") val sessionName: String? = null,
 )
 
 /** Snapshot of one Scoring_Category for a session. Session-scoped id. */

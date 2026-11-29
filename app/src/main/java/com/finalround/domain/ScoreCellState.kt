@@ -35,6 +35,17 @@ data class ScoreCellState(
             }
 
         /**
+         * Applies raw keyboard input through [ScoreInput.mask]. An edit the mask rejects (a
+         * fifth digit) leaves [state] unchanged; otherwise the masked text goes through
+         * [onTextChanged]. The only invalid text left is a lone "-", which keeps the stored
+         * value and reverts on focus loss.
+         */
+        fun onInput(state: ScoreCellState, raw: String): ScoreCellState {
+            val masked = ScoreInput.mask(raw) ?: return state
+            return onTextChanged(state, masked)
+        }
+
+        /**
          * Applies a Stepper result (already clamped by [ScoreInput.increment]/[ScoreInput.decrement]).
          * The text is replaced by the new value and any error is cleared.
          */

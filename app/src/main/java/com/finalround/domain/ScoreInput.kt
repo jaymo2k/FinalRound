@@ -41,6 +41,26 @@ object ScoreInput {
         return if (value in MIN..MAX) ParseResult.Valid(value) else ParseResult.OutOfRange
     }
 
+    /**
+     * Input mask for the score field. Keeps ASCII digits and one leading '-', dropping every
+     * other character. Returns null (reject the edit) if the result has more than four digits,
+     * so the field can never hold a value outside [MIN]..[MAX].
+     */
+    fun mask(text: String): String? {
+        val out = StringBuilder()
+        var digits = 0
+        for (c in text) {
+            when {
+                c in '0'..'9' -> {
+                    out.append(c)
+                    digits++
+                }
+                c == '-' && out.isEmpty() -> out.append(c)
+            }
+        }
+        return if (digits > MAX_SIGNIFICANT_DIGITS) null else out.toString()
+    }
+
     /** Adds 1, treating an empty cell as 0, and clamps to [MIN]..[MAX] (5.2, 5.4, 5.5). */
     fun increment(current: Int?): Int = clamp((current ?: 0) + 1)
 
