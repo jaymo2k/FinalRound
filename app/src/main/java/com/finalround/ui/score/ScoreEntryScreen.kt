@@ -1,0 +1,525 @@
+package com.finalround.ui.score
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.finalround.domain.CategoryId
+import com.finalround.domain.GameSession
+import com.finalround.domain.Player
+import com.finalround.domain.PlayerId
+import com.finalround.domain.RoundMode
+import com.finalround.domain.ScoreKey
+import com.finalround.domain.ScoringCategory
+import com.finalround.domain.SessionId
+import com.finalround.domain.SessionStatus
+import com.finalround.domain.WinRule
+import com.finalround.ui.common.UiEvent
+import com.finalround.ui.theme.FinalRoundTheme
+import kotlinx.coroutines.launch
+import java.time.Instant
+
+/** User-facing strings and accessibility labels for score entry. Never includes totals (4.6). */
+object ScoreEntryText {
+    const val DEFAULT_TITLE = "Scores"
+    const val NAVIGATE_BACK = "Navigate back"
+    const val LOADING = "Loading scores"
+    const val PLAYER_COLUMN = "Player"
+    const val WHO_WON = "Who Won"
+    const val EMPTY_DIALOG_TITLE = "Some scores are empty"
+    const val CONTINUE = "Continue"
+    const val BACK_TO_SCORES = "Back to scores"
+    const val RETRY = "Retry"
+
+    /** Tab label, "Round k" (4.3). */
+    fun roundTab(round: Int): String = "Round $round"
+
+    /** Heading for the displayed round, "Round k of N" (4.3). */
+    fun roundHeading(round: Int, roundCount: Int): String = "Round $round of $roundCount"
+
+    /** "N scores are empty. Empty scores count as 0." (8.3). */
+    fun emptyEntries(count: Int): String =
+        if (count == 1) {
+            "1 score is empty. Empty scores count as 0."
+        } else {
+            "$count scores are empty. Empty scores count as 0."
+        }
+}
+
+/** Test tags for Compose UI tests (task 11.8). */
+object ScoreEntryTestTags {
+    const val GRID = "scoreEntry_grid"
+    const val LOADING = "scoreEntry_loading"
+    const val ROUND_TABS = "scoreEntry_roundTabs"
+    const val ROUND_HEADING = "scoreEntry_roundHeading"
+    const val WHO_WON = "scoreEntry_whoWon"
+    const val EMPTY_DIALOG = "scoreEntry_emptyDialog"
+    const val EMPTY_DIALOG_CONTINUE = "scoreEntry_emptyDialogContinue"
+    const val EMPTY_DIALOG_BACK = "scoreEntry_emptyDialogBack"
+    fun roundTab(round: Int) = "scoreEntry_roundTab_$round"
+    fun playerRow(playerId: PlayerId) = "scoreEntry_row_${playerId.value}"
+    fun cell(key: ScoreKey) =
+        "scoreEntry_cell_${key.playerId.value}_${key.categoryId.value}_${key.round}"
+}
+
+/** Width of the sticky player-name column. */
+private val NAME_COLUMN_WIDTH = 120.dp
+
+/** Width of one category column: the 120dp field plus the 48dp Stepper, with a gap. */
+private val CELL_COLUMN_WIDTH = 180.dp
+
+// ---------------------------------------------------------------------------------------------
+// Route: binds the ViewModel to the stateless screen
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Collects [ScoreEntryViewModel] state and one-shot events and renders [ScoreEntryScreen].
+ *
+ * - [UiEvent.Navigate] (FinalScore after Who Won, SessionList if the session is missing) is
+ *   forwarded to [onNavigate]; the NavHost (task 12.1) performs it.
+ * - [UiEvent.SaveFailed] shows "Your latest change was not saved." with Retry (6.6), and
+ *   [UiEvent.ShowMessage] shows a plain snackbar. Pass an app-level [snackbarHostState] so
+ *   messages survive the navigation that follows them.
+ * - The top-bar back arrow and system back both call [ScoreEntryViewModel.onBack] (clears the
+ *   last-open marker, Req 6.3) and then [onBack], which pops the screen.
+ */
+@Composable
+fun ScoreEntryRoute(
+    onNavigate: (UiEvent.Navigate) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    viewModel: ScoreEntryViewModel = viewModel(factory = ScoreEntryViewModel.Factory),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentOnNavigate by rememberUpdatedState(onNavigate)
+    val currentOnBack by rememberUpdatedState(onBack)
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(viewModel) {
+        viewModel.uiEvents.collect { event ->
+            when (event) {
+                is UiEvent.Navigate -> currentOnNavigate(event)
+                is UiEvent.ShowMessage -> scope.launch {
+                    snackbarHostState.showSnackbar(event.message)
+                }
+                is UiEvent.SaveFailed -> scope.launch {
+                    val result = snackbarHostState.showSnackbar(
+                        message = event.message,
+                        actionLabel = ScoreEntryText.RETRY,
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) event.retry()
+                }
+            }
+        }
+    }
+
+    val handleBack: () -> Unit = {
+        viewModel.onBack()
+        currentOnBack()
+    }
+    BackHandler(onBack = handleBack)
+
+    ScoreEntryScreen(
+        uiState = uiState,
+        snackbarHostState = snackbarHostState,
+        onValueCommitted = viewModel::onValueCommitted,
+        onRoundSelected = viewModel::onRoundSelected,
+        onWhoWon = viewModel::onWhoWon,
+        onContinueWhoWon = viewModel::onContinueWhoWon,
+        onDismissEmptyDialog = viewModel::onDismissEmptyDialog,
+        onBack = handleBack,
+        modifier = modifier,
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Stateless screen
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Score_Entry_Screen (Req 4.1–4.6, 6.6, 8.1, 8.3).
+ *
+ * Renders [ScoreEntryUiState.rows] (exactly `ScoreGrid.cellsFor(session, selectedRound)`) as
+ * Player rows × Scoring_Category columns. The player-name column stays put while the category
+ * columns scroll horizontally together; rows scroll vertically. Round-based sessions add a
+ * round tab row and a "Round k of N" heading. No Player_Total is shown anywhere (4.6).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ScoreEntryScreen(
+    uiState: ScoreEntryUiState,
+    snackbarHostState: SnackbarHostState,
+    onValueCommitted: (ScoreKey, Int?) -> Unit,
+    onRoundSelected: (Int) -> Unit,
+    onWhoWon: () -> Unit,
+    onContinueWhoWon: () -> Unit,
+    onDismissEmptyDialog: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val session = uiState.session
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = session?.gameName ?: ScoreEntryText.DEFAULT_TITLE,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = ScoreEntryText.NAVIGATE_BACK,
+                        )
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            if (session != null) {
+                Surface(tonalElevation = 3.dp) {
+                    Button(
+                        onClick = onWhoWon,
+                        enabled = !uiState.isFinishing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(16.dp)
+                            .testTag(ScoreEntryTestTags.WHO_WON),
+                    ) {
+                        Text(ScoreEntryText.WHO_WON)
+                    }
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            when (uiState.load) {
+                SessionLoad.Loading -> CircularProgressIndicator(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .testTag(ScoreEntryTestTags.LOADING)
+                        .semantics { contentDescription = ScoreEntryText.LOADING },
+                )
+                // The ViewModel shows a message and navigates away; nothing to render meanwhile.
+                SessionLoad.Missing -> Unit
+                is SessionLoad.Loaded -> Column(Modifier.fillMaxSize()) {
+                    if (uiState.isRoundBased) {
+                        RoundSelector(
+                            selectedRound = uiState.selectedRound,
+                            roundCount = uiState.roundCount,
+                            onRoundSelected = onRoundSelected,
+                        )
+                    }
+                    ScoreGridTable(
+                        session = uiState.load.session,
+                        rows = uiState.rows,
+                        round = uiState.selectedRound,
+                        onValueCommitted = onValueCommitted,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+
+    uiState.emptyEntryDialog?.let { dialog ->
+        EmptyEntryDialog(
+            emptyEntryCount = dialog.emptyEntryCount,
+            onContinue = onContinueWhoWon,
+            onDismiss = onDismissEmptyDialog,
+        )
+    }
+}
+
+@Composable
+private fun RoundSelector(
+    selectedRound: Int,
+    roundCount: Int,
+    onRoundSelected: (Int) -> Unit,
+) {
+    PrimaryScrollableTabRow(
+        selectedTabIndex = (selectedRound - 1).coerceIn(0, roundCount - 1),
+        edgePadding = 8.dp,
+        modifier = Modifier.testTag(ScoreEntryTestTags.ROUND_TABS),
+    ) {
+        for (round in 1..roundCount) {
+            Tab(
+                selected = round == selectedRound,
+                onClick = { onRoundSelected(round) },
+                text = { Text(ScoreEntryText.roundTab(round)) },
+                modifier = Modifier.testTag(ScoreEntryTestTags.roundTab(round)),
+            )
+        }
+    }
+    Text(
+        text = ScoreEntryText.roundHeading(selectedRound, roundCount),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .semantics { heading() }
+            .testTag(ScoreEntryTestTags.ROUND_HEADING),
+    )
+}
+
+/**
+ * The grid. Each row is a sticky name cell plus a horizontally scrollable strip of cells; all
+ * strips (and the header) share one [ScrollState], so the columns stay aligned.
+ */
+@Composable
+private fun ScoreGridTable(
+    session: GameSession,
+    rows: List<ScoreRowUi>,
+    round: Int,
+    onValueCommitted: (ScoreKey, Int?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val horizontalScroll = rememberScrollState()
+    // Round is only part of the a11y label for round-based sessions (4.4).
+    val labelRound = if (session.roundMode == RoundMode.ROUND_BASED) round else null
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag(ScoreEntryTestTags.GRID),
+        contentPadding = PaddingValues(bottom = 16.dp),
+    ) {
+        stickyHeader(key = "header") {
+            CategoryHeader(session.categories, horizontalScroll)
+        }
+        // Keyed by player and round so no row state carries over between rounds.
+        items(rows, key = { "${it.player.id.value}_$round" }) { row ->
+            PlayerRow(
+                row = row,
+                labelRound = labelRound,
+                horizontalScroll = horizontalScroll,
+                onValueCommitted = onValueCommitted,
+            )
+            HorizontalDivider()
+        }
+    }
+}
+
+@Composable
+private fun CategoryHeader(categories: List<ScoringCategory>, horizontalScroll: ScrollState) {
+    Surface(tonalElevation = 2.dp) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HeaderText(ScoreEntryText.PLAYER_COLUMN, Modifier.width(NAME_COLUMN_WIDTH))
+            Row(Modifier.horizontalScroll(horizontalScroll)) {
+                // Session order (4.5).
+                categories.forEach { category ->
+                    HeaderText(category.name, Modifier.width(CELL_COLUMN_WIDTH))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeaderText(text: String, modifier: Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun PlayerRow(
+    row: ScoreRowUi,
+    labelRound: Int?,
+    horizontalScroll: ScrollState,
+    onValueCommitted: (ScoreKey, Int?) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(ScoreEntryTestTags.playerRow(row.player.id)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(modifier = Modifier.width(NAME_COLUMN_WIDTH)) {
+            Text(
+                text = row.player.name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            )
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(horizontalScroll),
+            horizontalArrangement = Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            row.cells.forEach { cell ->
+                // ScoreCell keeps local state with plain remember; key it by its entry.
+                key(cell.key) {
+                    ScoreCell(
+                        playerName = row.player.name,
+                        categoryName = cell.categoryName,
+                        storedValue = cell.value,
+                        onValueCommitted = { value -> onValueCommitted(cell.key, value) },
+                        round = labelRound,
+                        modifier = Modifier
+                            .width(CELL_COLUMN_WIDTH)
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                            .testTag(ScoreEntryTestTags.cell(cell.key)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyEntryDialog(
+    emptyEntryCount: Int,
+    onContinue: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag(ScoreEntryTestTags.EMPTY_DIALOG),
+        title = { Text(ScoreEntryText.EMPTY_DIALOG_TITLE) },
+        text = { Text(ScoreEntryText.emptyEntries(emptyEntryCount)) },
+        confirmButton = {
+            TextButton(
+                onClick = onContinue,
+                modifier = Modifier.testTag(ScoreEntryTestTags.EMPTY_DIALOG_CONTINUE),
+            ) { Text(ScoreEntryText.CONTINUE) }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag(ScoreEntryTestTags.EMPTY_DIALOG_BACK),
+            ) { Text(ScoreEntryText.BACK_TO_SCORES) }
+        },
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Preview
+// ---------------------------------------------------------------------------------------------
+
+private fun previewSession(): GameSession {
+    val categories = listOf(
+        ScoringCategory(CategoryId(1), "Birds"),
+        ScoringCategory(CategoryId(2), "Bonus cards"),
+        ScoringCategory(CategoryId(3), "Eggs"),
+    )
+    val players = listOf(Player(PlayerId(1), "Ada"), Player(PlayerId(2), "Grace"))
+    val roundCount = 3
+    val scores = buildMap<ScoreKey, Int?> {
+        for (p in players) for (c in categories) for (r in 1..roundCount) {
+            put(ScoreKey(p.id, c.id, r), if (r == 1 && c.id.value == 1L) 12 else null)
+        }
+    }
+    return GameSession(
+        id = SessionId(1),
+        sourceProfileId = null,
+        gameName = "Wingspan",
+        categories = categories,
+        roundMode = RoundMode.ROUND_BASED,
+        roundCount = roundCount,
+        winRule = WinRule.HIGHEST_WINS,
+        players = players,
+        scores = scores,
+        status = SessionStatus.IN_PROGRESS,
+        createdAt = Instant.EPOCH,
+    )
+}
+
+@Preview(showBackground = true, widthDp = 400, heightDp = 640)
+@Composable
+private fun ScoreEntryScreenPreview() {
+    val session = previewSession()
+    FinalRoundTheme(dynamicColor = false) {
+        ScoreEntryScreen(
+            uiState = ScoreEntryUiState(
+                load = SessionLoad.Loaded(session),
+                selectedRound = 1,
+                rows = ScoreEntryViewModel.rowsFor(session, 1),
+            ),
+            snackbarHostState = remember { SnackbarHostState() },
+            onValueCommitted = { _, _ -> },
+            onRoundSelected = {},
+            onWhoWon = {},
+            onContinueWhoWon = {},
+            onDismissEmptyDialog = {},
+            onBack = {},
+        )
+    }
+}

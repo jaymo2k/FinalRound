@@ -33,3 +33,17 @@ google-services.json
 
 # Android Profiling
 *.hprof
+# Additional Android build outputs
+*.ap_
+*.dex
+bin/
+gen/
+out/
+/app/release/
+# Kotlin compiler daemon / KSP caches
+.kotlin/
+kotlin-js-store/
+# macOS
+.DS_Store
+# Keep the Gradle wrapper jar and the Room schema exports (app/schemas) under version control
+!gradle/wrapper/gradle-wrapper.jar
