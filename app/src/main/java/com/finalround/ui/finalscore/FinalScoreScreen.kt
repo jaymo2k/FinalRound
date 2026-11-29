@@ -275,7 +275,11 @@ private fun PlayerResultCard(row: FinalScoreRow) {
     val isWinner = row.badge != null
     Card(
         colors = if (isWinner) {
-            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            // Emphasis color for the winner.
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
         } else {
             CardDefaults.cardColors()
         },

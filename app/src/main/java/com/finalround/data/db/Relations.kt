@@ -31,6 +31,7 @@ data class SessionWithChildren(
 /** Projection for the session list: session row plus players. */
 data class SessionSummaryRow(
     val id: Long,
+    @ColumnInfo(name = "source_profile_id") val sourceProfileId: Long?,
     @ColumnInfo(name = "game_name") val gameName: String,
     val status: com.finalround.domain.SessionStatus,
     @ColumnInfo(name = "created_at_epoch_ms") val createdAtEpochMs: Long,

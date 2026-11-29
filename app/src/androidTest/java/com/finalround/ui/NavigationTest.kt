@@ -29,8 +29,10 @@ import com.finalround.domain.ProfileId
 import com.finalround.domain.RoundMode
 import com.finalround.domain.ScoringCategory
 import com.finalround.domain.SessionFactory
+import com.finalround.domain.SessionGrouping
 import com.finalround.domain.SessionId
 import com.finalround.domain.SessionStatus
+import com.finalround.domain.SessionSummary
 import com.finalround.ui.nav.Destination
 import com.finalround.ui.nav.FinalRoundNavHost
 import com.finalround.ui.profiles.ProfileListText
@@ -107,6 +109,7 @@ class NavigationTest {
         val sessionId = seedSession(SessionStatus.FINISHED)
         setNavHost()
 
+        expandGroupOf(sessionId)
         composeRule.onNodeWithTag(SessionListTestTags.row(sessionId)).performClick()
 
         val entry = waitForTop(Destination.FinalScore::class)
@@ -160,6 +163,7 @@ class NavigationTest {
         val sessionId = seedSession(SessionStatus.FINISHED)
         setNavHost()
 
+        expandGroupOf(sessionId)
         composeRule.onNodeWithTag(SessionListTestTags.row(sessionId)).performClick()
         waitForTop(Destination.FinalScore::class)
         composeRule.waitUntil(TIMEOUT_MS) { exists(hasText(EDIT_SCORES)) }
@@ -208,6 +212,14 @@ class NavigationTest {
     )
 
     private fun seedProfile(): ProfileId = runBlocking { container.profileRepository.save(profile()) }
+
+    /** Finished-only groups start collapsed on the session list, so open the group first. */
+    private fun expandGroupOf(sessionId: SessionId) {
+        val key = SessionGrouping.keyFor(
+            SessionSummary(sessionId, PROFILE_NAME, emptyList(), Instant.EPOCH, SessionStatus.FINISHED),
+        )
+        composeRule.onNodeWithTag(SessionListTestTags.group(key)).performClick()
+    }
 
     private fun seedSession(status: SessionStatus): SessionId = runBlocking {
         val newSession = SessionFactory.create(

@@ -140,6 +140,7 @@ class MappersTest {
         )
         val row = SessionSummaryRow(
             id = 7,
+            sourceProfileId = 3,
             gameName = "Catan",
             status = SessionStatus.FINISHED,
             createdAtEpochMs = 5,
@@ -149,6 +150,7 @@ class MappersTest {
         val summary = row.toDomain()
         summary.id shouldBe SessionId(7)
         summary.sessionName shouldBe "Rematch"
+        summary.sourceProfileId shouldBe ProfileId(3)
         summary.title shouldBe "Rematch"
         summary.playerNames shouldBe listOf("Cy", "Ana", "Bo")
         summary.createdAt shouldBe Instant.ofEpochMilli(5)

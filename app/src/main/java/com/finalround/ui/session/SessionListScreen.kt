@@ -1,6 +1,18 @@
 package com.finalround.ui.session
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
+import com.finalround.ui.common.SCROLLBAR_THICKNESS
+import com.finalround.ui.common.Scrollbar
+import com.finalround.ui.common.metrics
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.stateDescription
+import com.finalround.domain.SessionGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,6 +95,16 @@ object SessionListText {
     const val DELETE_CONFIRM = "Delete"
     const val DELETE_CANCEL = "Cancel"
     const val RETRY = "Retry"
+    const val EXPANDED = "Expanded"
+    const val COLLAPSED = "Collapsed"
+    const val EXPAND = "Show games"
+    const val COLLAPSE = "Hide games"
+
+    /** Group header subtitle, e.g. "3 games · 1 in progress". */
+    fun groupCounts(total: Int, inProgress: Int): String {
+        val games = if (total == 1) "1 game" else "$total games"
+        return if (inProgress > 0) "$games · $inProgress in progress" else games
+    }
 
     /** Text label for the status chip. Status is always conveyed by text, never color alone (7.1). */
     fun status(status: SessionStatus): String = when (status) {
@@ -118,6 +140,7 @@ object SessionListText {
 /** Test tags for Compose UI tests (task 11.8). */
 object SessionListTestTags {
     const val LIST = "sessionList_list"
+    const val SCROLLBAR = "sessionList_scrollbar"
     const val EMPTY = "sessionList_empty"
     const val NEW_GAME = "sessionList_newGame"
     const val PROFILES = "sessionList_profiles"
@@ -127,6 +150,7 @@ object SessionListTestTags {
     fun row(id: SessionId) = "sessionList_row_${id.value}"
     fun status(id: SessionId) = "sessionList_status_${id.value}"
     fun deleteButton(id: SessionId) = "sessionList_delete_${id.value}"
+    fun group(key: String) = "sessionList_group_$key"
 }
 
 /**
@@ -178,6 +202,7 @@ fun SessionListRoute(
         onDeleteConfirmed = viewModel::onDeleteConfirmed,
         onDeleteCancelled = viewModel::onDeleteCancelled,
         modifier = modifier,
+        onGroupToggled = viewModel::onGroupToggled,
     )
 }
 
@@ -200,6 +225,7 @@ fun SessionListScreen(
     onDeleteConfirmed: () -> Unit,
     onDeleteCancelled: () -> Unit,
     modifier: Modifier = Modifier,
+    onGroupToggled: (groupKey: String) -> Unit = {},
 ) {
     val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     val zone = remember { ZoneId.systemDefault() }
@@ -256,23 +282,14 @@ fun SessionListScreen(
                         .testTag(SessionListTestTags.EMPTY),
                 )
 
-                else -> LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag(SessionListTestTags.LIST),
-                    // Leave room so the FAB never covers the last row's delete button.
-                    contentPadding = PaddingValues(bottom = 88.dp),
-                ) {
-                    items(uiState.sessions, key = { it.id.value }) { session ->
-                        SessionRow(
-                            session = session,
-                            dateText = SessionListText.date(session.createdAt, locale, zone),
-                            onClick = { onSessionSelected(session) },
-                            onDelete = { onDeleteRequested(session) },
-                        )
-                        HorizontalDivider()
-                    }
-                }
+                else -> SessionGroupList(
+                    uiState = uiState,
+                    locale = locale,
+                    zone = zone,
+                    onSessionSelected = onSessionSelected,
+                    onDeleteRequested = onDeleteRequested,
+                    onGroupToggled = onGroupToggled,
+                )
             }
         }
     }
@@ -316,21 +333,13 @@ private fun SessionRow(
                 .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            // The group header names the game, so rows only add the session's own name.
             Text(
                 text = session.title,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            // A named session still shows which game it is.
-            if (session.sessionName != null) {
-                Text(
-                    text = session.gameName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
             Text(
                 text = SessionListText.players(session.playerNames),
                 style = MaterialTheme.typography.bodyMedium,
@@ -362,6 +371,118 @@ private fun SessionRow(
     }
 }
 
+/** The grouped session list with a draggable vertical scrollbar beside it. */
+@Composable
+private fun SessionGroupList(
+    uiState: SessionListUiState,
+    locale: Locale,
+    zone: ZoneId,
+    onSessionSelected: (SessionSummary) -> Unit,
+    onDeleteRequested: (SessionSummary) -> Unit,
+    onGroupToggled: (String) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val metrics by remember(listState) { derivedStateOf { listState.metrics() } }
+
+    Row(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .testTag(SessionListTestTags.LIST),
+            // Leave room so the FAB never covers the last row's delete button.
+            contentPadding = PaddingValues(bottom = 88.dp),
+        ) {
+            uiState.groups.forEach { group ->
+                val expanded = uiState.isExpanded(group)
+                // Sticky so the game name stays visible while scrolling its sessions.
+                stickyHeader(key = group.key) {
+                    GroupHeader(
+                        group = group,
+                        expanded = expanded,
+                        onToggle = { onGroupToggled(group.key) },
+                    )
+                }
+                if (expanded) {
+                    items(group.sessions, key = { it.id.value }) { session ->
+                        SessionRow(
+                            session = session,
+                            dateText = SessionListText.date(session.createdAt, locale, zone),
+                            onClick = { onSessionSelected(session) },
+                            onDelete = { onDeleteRequested(session) },
+                        )
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+        // Beside the list rather than over it, so it never covers the delete buttons. It draws
+        // nothing until the list is longer than the screen.
+        Scrollbar(
+            metrics = metrics,
+            orientation = Orientation.Vertical,
+            onScrollBy = { listState.dispatchRawDelta(it) },
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(SCROLLBAR_THICKNESS)
+                .testTag(SessionListTestTags.SCROLLBAR),
+        )
+    }
+}
+
+/**
+ * A profile group's header: game name, session counts, and an expand/collapse chevron. The
+ * whole header is one button; screen readers hear its name, counts, and expanded state.
+ */
+@Composable
+private fun GroupHeader(
+    group: SessionGroup,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
+    val stateText = if (expanded) SessionListText.EXPANDED else SessionListText.COLLAPSED
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clickable(
+                    onClickLabel = if (expanded) SessionListText.COLLAPSE else SessionListText.EXPAND,
+                    role = Role.Button,
+                    onClick = onToggle,
+                )
+                .semantics(mergeDescendants = true) {
+                    heading()
+                    stateDescription = stateText
+                }
+                .testTag(SessionListTestTags.group(group.key))
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = group.gameName,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = SessionListText.groupCounts(group.sessions.size, group.inProgressCount),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowDown,
+                contentDescription = null, // The header's state description says it.
+                modifier = Modifier.rotate(rotation),
+            )
+        }
+    }
+}
+
 /** Status chip: icon plus text label, so status never relies on color alone. */
 @Composable
 private fun StatusChip(status: SessionStatus, modifier: Modifier = Modifier) {
@@ -370,12 +491,12 @@ private fun StatusChip(status: SessionStatus, modifier: Modifier = Modifier) {
         color = if (inProgress) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
-            MaterialTheme.colorScheme.surfaceVariant
+            MaterialTheme.colorScheme.tertiaryContainer
         },
         contentColor = if (inProgress) {
             MaterialTheme.colorScheme.onSecondaryContainer
         } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+            MaterialTheme.colorScheme.onTertiaryContainer
         },
         shape = MaterialTheme.shapes.small,
         modifier = modifier,

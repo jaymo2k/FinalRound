@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.finalround.data.AppStateRepository
 import com.finalround.data.SessionRepository
+import com.finalround.domain.SessionGroup
+import com.finalround.domain.SessionGrouping
 import com.finalround.domain.SessionStatus
 import com.finalround.domain.SessionSummary
 import com.finalround.domain.Sorting
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** UI state for the session list screen. */
@@ -32,7 +35,18 @@ data class SessionListUiState(
     val isLoading: Boolean = true,
     /** The session awaiting delete confirmation, or null when no prompt is shown (Req 7.4). */
     val pendingDelete: SessionSummary? = null,
-)
+    /**
+     * Expanded/collapsed choices the user made, by [SessionGroup.key]. Groups without a choice
+     * use the default: open only while they contain an in-progress game.
+     */
+    val groupExpansion: Map<String, Boolean> = emptyMap(),
+) {
+    /** [sessions] grouped by game profile, groups ordered by their newest session. */
+    val groups: List<SessionGroup> get() = SessionGrouping.group(sessions)
+
+    fun isExpanded(group: SessionGroup): Boolean =
+        groupExpansion[group.key] ?: (group.inProgressCount > 0)
+}
 
 /**
  * Backs the session list: sessions newest first (Req 7.1), tap routing by status
@@ -53,6 +67,9 @@ class SessionListViewModel(
 
     private val pendingDelete = MutableStateFlow<SessionSummary?>(null)
 
+    /** Kept for the life of the ViewModel (survives rotation and back-navigation to the list). */
+    private val groupExpansion = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
 
     /** One-shot events (navigation, delete failures). Each event is delivered to one collector once. */
@@ -62,8 +79,14 @@ class SessionListViewModel(
         combine(
             sessionRepository.observeSessions().map { Sorting.sessionsNewestFirst(it) },
             pendingDelete.asStateFlow(),
-        ) { sessions, pending ->
-            SessionListUiState(sessions = sessions, isLoading = false, pendingDelete = pending)
+            groupExpansion.asStateFlow(),
+        ) { sessions, pending, expansion ->
+            SessionListUiState(
+                sessions = sessions,
+                isLoading = false,
+                pendingDelete = pending,
+                groupExpansion = expansion,
+            )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
@@ -74,6 +97,16 @@ class SessionListViewModel(
     fun onSessionSelected(session: SessionSummary) {
         val destination = destinationFor(session)
         viewModelScope.launch { _events.send(UiEvent.Navigate(destination)) }
+    }
+
+    /** Expands a collapsed group or collapses an expanded one. */
+    fun onGroupToggled(groupKey: String) {
+        val state = uiState.value
+        val group = state.groups.firstOrNull { it.key == groupKey } ?: return
+        val expanded = state.isExpanded(group)
+        // Stored as an explicit choice, so it sticks even if the group's default later changes
+        // (e.g. its last in-progress game finishes).
+        groupExpansion.update { it + (groupKey to !expanded) }
     }
 
     /** Shows the confirmation prompt for [session]. Nothing is deleted yet (Req 7.4). */

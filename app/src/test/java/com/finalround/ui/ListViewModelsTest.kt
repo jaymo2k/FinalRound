@@ -168,6 +168,33 @@ class ListViewModelsTest {
     }
 
     @Test
+    fun sessionGroups_openOnlyWithInProgressGames_andToggleIndependently() = runTest {
+        val repo = FakeSessionRepository(
+            listOf(
+                session(1, "Azul", 100, SessionStatus.FINISHED),
+                session(2, "Catan", 200, SessionStatus.IN_PROGRESS),
+                session(3, "Azul", 300, SessionStatus.FINISHED),
+            ),
+        )
+        val vm = sessionVm(repo, FakeAppStateRepository(sessions = repo))
+        val (azul, catan) = vm.uiState.value.groups
+
+        assertEquals(listOf("Azul", "Catan"), listOf(azul.gameName, catan.gameName))
+        assertEquals(listOf(3L, 1L), azul.sessions.map { it.id.value })
+        // Defaults: only the group with an in-progress game is open.
+        assertEquals(false, vm.uiState.value.isExpanded(azul))
+        assertEquals(true, vm.uiState.value.isExpanded(catan))
+
+        vm.onGroupToggled(azul.key)
+        vm.onGroupToggled(catan.key)
+        assertEquals(true, vm.uiState.value.isExpanded(azul))
+        assertEquals(false, vm.uiState.value.isExpanded(catan))
+
+        vm.onGroupToggled(azul.key)
+        assertEquals(false, vm.uiState.value.isExpanded(azul))
+    }
+
+    @Test
     fun sessionTap_inProgress_navigatesToScoreEntry() = runTest {
         val repo = FakeSessionRepository(listOf(session(7, "Catan", 100, SessionStatus.IN_PROGRESS)))
         val vm = sessionVm(repo, FakeAppStateRepository(sessions = repo))

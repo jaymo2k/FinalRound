@@ -120,6 +120,8 @@ data class SessionSummary(
     val status: SessionStatus,
     /** Optional user-given name; null when not named. */
     val sessionName: String? = null,
+    /** Profile the session was started from; null if that profile was deleted. */
+    val sourceProfileId: ProfileId? = null,
 ) {
     /** What to show as this session's title: its own name, else the game name. */
     val title: String get() = sessionName ?: gameName

@@ -70,6 +70,7 @@ class FakeSessionRepository(initial: List<GameSession> = emptyList()) : SessionR
                 id = s.id,
                 gameName = s.gameName,
                 sessionName = s.sessionName,
+                sourceProfileId = s.sourceProfileId,
                 playerNames = s.players.map { it.name },
                 createdAt = s.createdAt,
                 status = s.status,

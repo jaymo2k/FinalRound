@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.finalround.domain.SessionGrouping
 import com.finalround.domain.SessionId
 import com.finalround.domain.SessionStatus
 import com.finalround.domain.SessionSummary
@@ -63,7 +64,15 @@ class SessionListScreenTest {
     private fun setList() {
         composeRule.setContent {
             var state by remember {
-                mutableStateOf(SessionListUiState(sessions = listOf(wingspan, azul), isLoading = false))
+                mutableStateOf(
+                    SessionListUiState(
+                        sessions = listOf(wingspan, azul),
+                        isLoading = false,
+                        // Finished-only groups start collapsed; open both so every row is shown.
+                        groupExpansion = listOf(wingspan, azul)
+                            .associate { SessionGrouping.keyFor(it) to true },
+                    ),
+                )
             }
             UiTestFixtures.Themed {
                 SessionListScreen(

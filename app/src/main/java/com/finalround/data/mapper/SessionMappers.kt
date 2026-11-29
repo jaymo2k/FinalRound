@@ -51,6 +51,7 @@ fun SessionSummaryRow.toDomain(): SessionSummary = SessionSummary(
     createdAt = Instant.ofEpochMilli(createdAtEpochMs),
     status = status,
     sessionName = sessionName,
+    sourceProfileId = sourceProfileId?.let(::ProfileId),
 )
 
 // ---- Domain -> entity (insert path for SessionRepository.create) ----
