@@ -79,7 +79,6 @@ class ProfileFormViewModel(
 
     /** Ids of the loaded profile's categories, by position; see [ProfileDraftMapper.toProfile]. */
     private var existingCategoryIds: List<CategoryId> = emptyList()
-    private var winRule: WinRule = WinRule.HIGHEST_WINS
 
     private val _uiState = MutableStateFlow(
         ProfileFormUiState(
@@ -109,8 +108,8 @@ class ProfileFormViewModel(
     }
 
     private fun load(id: ProfileId) {
-        // A restored draft (process death) holds the user's unsaved edits; only ids and the
-        // win rule are re-read from the store in that case (Req 2.2).
+        // A restored draft (process death) holds the user's unsaved edits; only ids are re-read
+        // from the store in that case (Req 2.2).
         val hasRestoredDraft = savedStateHandle.contains(KEY_NAME)
         viewModelScope.launch {
             val profile = try {
@@ -129,7 +128,6 @@ class ProfileFormViewModel(
                 return@launch
             }
             existingCategoryIds = profile.categories.map { it.id }
-            winRule = profile.winRule
             if (hasRestoredDraft) {
                 _uiState.update { it.copy(isLoading = false) }
             } else {
@@ -171,6 +169,9 @@ class ProfileFormViewModel(
 
     fun onRoundCountChange(text: String) = editDraft { it.copy(roundCountText = text) }
 
+    /** "Winner is…" Highest score / Lowest score. */
+    fun onWinRuleChange(rule: WinRule) = editDraft { it.copy(winRule = rule) }
+
     /** Replaces the whole draft. Used when pre-filling, and by tests to set arbitrary input. */
     fun setDraft(draft: ProfileDraft) = editDraft { draft }
 
@@ -202,7 +203,7 @@ class ProfileFormViewModel(
         _uiState.update { it.copy(errors = result) }
         if (!result.isValid) return
 
-        val profile = ProfileDraftMapper.toProfile(draft, profileId, existingCategoryIds, winRule)
+        val profile = ProfileDraftMapper.toProfile(draft, profileId, existingCategoryIds)
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
             try {
@@ -225,6 +226,7 @@ class ProfileFormViewModel(
         savedStateHandle[KEY_CATEGORIES] = ArrayList(draft.categoryNames)
         savedStateHandle[KEY_ROUND_MODE] = draft.roundMode.name
         savedStateHandle[KEY_ROUND_COUNT] = draft.roundCountText
+        savedStateHandle[KEY_WIN_RULE] = draft.winRule.name
     }
 
     companion object {
@@ -234,6 +236,7 @@ class ProfileFormViewModel(
         private const val KEY_CATEGORIES = "profileForm.categories"
         private const val KEY_ROUND_MODE = "profileForm.roundMode"
         private const val KEY_ROUND_COUNT = "profileForm.roundCountText"
+        private const val KEY_WIN_RULE = "profileForm.winRule"
         private const val KEY_SHOW_ERRORS = "profileForm.showErrors"
 
         const val SAVE_FAILED = "Couldn't save the game profile."
@@ -264,6 +267,7 @@ class ProfileFormViewModel(
                     put(KEY_CATEGORIES, ArrayList(draft.categoryNames))
                     put(KEY_ROUND_MODE, draft.roundMode.name)
                     put(KEY_ROUND_COUNT, draft.roundCountText)
+                    put(KEY_WIN_RULE, draft.winRule.name)
                 }
             }
 
@@ -285,6 +289,9 @@ class ProfileFormViewModel(
                     ?.let { runCatching { RoundMode.valueOf(it) }.getOrNull() }
                     ?: RoundMode.SINGLE_TALLY,
                 roundCountText = handle.get<String>(KEY_ROUND_COUNT) ?: "",
+                winRule = handle.get<String>(KEY_WIN_RULE)
+                    ?.let { runCatching { WinRule.valueOf(it) }.getOrNull() }
+                    ?: WinRule.HIGHEST_WINS,
             )
         }
     }

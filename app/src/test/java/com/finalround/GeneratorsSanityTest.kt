@@ -49,6 +49,7 @@ class GeneratorsSanityTest {
 
     @Test
     fun validProfile_satisfies_rules() = runTest {
+        val winRules = HashSet<WinRule>()
         checkAll(config, Arb.validProfile()) { p ->
             p.id.shouldNotBeNull()
             NameRules.trimmedLength(p.name) shouldBeInRange 1..50
@@ -61,8 +62,9 @@ class GeneratorsSanityTest {
             } else {
                 p.roundCount.shouldBeNull()
             }
-            p.winRule shouldBe WinRule.HIGHEST_WINS
+            winRules += p.winRule
         }
+        winRules shouldBe WinRule.entries.toSet()
         checkAll(PropTestConfig(iterations = 50), Arb.validProfile(withId = false)) { it.id.shouldBeNull() }
     }
 
@@ -118,8 +120,8 @@ class GeneratorsSanityTest {
                 val totals = s.players.map { p ->
                     s.scores.filterKeys { it.playerId == p.id }.values.sumOf { it ?: 0 }
                 }
-                val max = totals.max()
-                totals.count { it == max } shouldBeGreaterThan 1
+                val best = if (s.winRule == WinRule.LOWEST_WINS) totals.min() else totals.max()
+                totals.count { it == best } shouldBeGreaterThan 1
             }
         }
     }

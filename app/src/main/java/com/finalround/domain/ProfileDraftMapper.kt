@@ -21,14 +21,14 @@ object ProfileDraftMapper {
         categoryNames = profile.categories.map { it.name },
         roundMode = profile.roundMode,
         roundCountText = profile.roundCount?.toString() ?: "",
+        winRule = profile.winRule,
     )
 
     /**
      * Builds a profile from a draft that has already passed `ProfileValidator`.
      *
      * Trims the profile and category names. Round_Count is parsed for [RoundMode.ROUND_BASED]
-     * and is `null` for [RoundMode.SINGLE_TALLY]. [winRule] is not part of the draft, so callers
-     * editing an existing profile pass the profile's current rule to keep it.
+     * and is `null` for [RoundMode.SINGLE_TALLY]. The win rule comes from the draft.
      *
      * @throws IllegalArgumentException if a round-based draft has a Round_Count that is not an
      *   integer written with ASCII digits 0-9,
@@ -38,7 +38,6 @@ object ProfileDraftMapper {
         draft: ProfileDraft,
         id: ProfileId?,
         existingCategoryIds: List<CategoryId>,
-        winRule: WinRule = WinRule.HIGHEST_WINS,
     ): GameProfile = GameProfile(
         id = id,
         name = draft.name.trim(),
@@ -55,6 +54,6 @@ object ProfileDraftMapper {
                 "Round_Count must be an ASCII-digit integer; validate the draft before mapping"
             }
         },
-        winRule = winRule,
+        winRule = draft.winRule,
     )
 }

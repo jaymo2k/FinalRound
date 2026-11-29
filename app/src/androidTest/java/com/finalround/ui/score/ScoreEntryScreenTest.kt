@@ -8,9 +8,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -63,8 +67,7 @@ class ScoreEntryScreenTest {
                 mutableStateOf(
                     ScoreEntryUiState(
                         load = SessionLoad.Loaded(session),
-                        selectedRound = 1,
-                        rows = ScoreEntryViewModel.rowsFor(session, 1),
+                        rounds = ScoreEntryViewModel.roundsFor(session),
                     ),
                 )
             }
@@ -73,12 +76,6 @@ class ScoreEntryScreenTest {
                     uiState = state,
                     snackbarHostState = remember { SnackbarHostState() },
                     onValueCommitted = { _, _ -> },
-                    onRoundSelected = { round ->
-                        state = state.copy(
-                            selectedRound = round,
-                            rows = ScoreEntryViewModel.rowsFor(session, round),
-                        )
-                    },
                     onWhoWon = {
                         val empty = ScoreCalculator.calculate(session).emptyEntryCount
                         if (empty > 0) state = state.copy(emptyEntryDialog = EmptyEntryDialogState(empty))
@@ -95,31 +92,42 @@ class ScoreEntryScreenTest {
     }
 
     @Test
-    fun roundTab_switchesDisplayedRoundAndHeading() {
-        val session = UiTestFixtures.session(roundMode = RoundMode.ROUND_BASED, roundCount = 3)
+    fun allRoundsShowOnOneScreen_withSubtotalsExceptAfterTheLast() {
+        // Ada scores 3 per entry, Grace 1, over 2 categories: running subtotals after round k
+        // are Ada 6k, Grace 2k.
+        val session = UiTestFixtures.session(roundMode = RoundMode.ROUND_BASED, roundCount = 3) { p, _, _ ->
+            if (p == 0) 3 else 1
+        }
         setScreen(session)
+        val (ada, grace) = session.players
 
-        composeRule.onNodeWithTag(ScoreEntryTestTags.ROUND_HEADING)
-            .assertTextEquals(ScoreEntryText.roundHeading(1, 3))
-        composeRule.onNodeWithTag(ScoreEntryTestTags.roundTab(1)).assertIsSelected()
-        composeRule.onNodeWithContentDescription(A11yLabels.cell("Ada", "Birds", 1)).assertExists()
+        val grid = composeRule.onNodeWithTag(ScoreEntryTestTags.GRID)
 
-        composeRule.onNodeWithTag(ScoreEntryTestTags.roundTab(2)).performClick()
-
-        composeRule.onNodeWithTag(ScoreEntryTestTags.ROUND_HEADING)
-            .assertTextEquals(ScoreEntryText.roundHeading(2, 3))
-        composeRule.onNodeWithTag(ScoreEntryTestTags.roundTab(2)).assertIsSelected()
-        composeRule.onNodeWithTag(ScoreEntryTestTags.roundTab(1)).assertIsNotSelected()
-        composeRule.onNodeWithContentDescription(A11yLabels.cell("Ada", "Birds", 2)).assertExists()
-        composeRule.onNodeWithContentDescription(A11yLabels.cell("Ada", "Birds", 1)).assertDoesNotExist()
+        for (round in 1..3) {
+            grid.performScrollToNode(hasTestTag(ScoreEntryTestTags.roundHeading(round)))
+            composeRule.onNodeWithTag(ScoreEntryTestTags.roundHeading(round))
+                .assertTextEquals(ScoreEntryText.roundHeading(round, 3))
+            grid.performScrollToNode(hasContentDescription(A11yLabels.cell("Ada", "Birds", round)))
+        }
+        for (round in 1..2) {
+            grid.performScrollToNode(hasTestTag(ScoreEntryTestTags.subtotalRow(round)))
+            composeRule.onNodeWithTag(ScoreEntryTestTags.subtotalCell(ada.id, round))
+                .assertContentDescriptionEquals(ScoreEntryText.subtotalCell("Ada", round, 6 * round))
+            composeRule.onNodeWithTag(ScoreEntryTestTags.subtotalCell(grace.id, round))
+                .assertContentDescriptionEquals(ScoreEntryText.subtotalCell("Grace", round, 2 * round))
+        }
+        // Nothing after the last round: scroll to the end and look.
+        grid.performScrollToIndex(grid.fetchSemanticsNode().config[SemanticsProperties.CollectionInfo].rowCount - 1)
+        composeRule.onNodeWithTag(ScoreEntryTestTags.subtotalRow(3)).assertDoesNotExist()
+        composeRule.onNodeWithTag(ScoreEntryTestTags.subtotalCell(ada.id, 3)).assertDoesNotExist()
     }
 
     @Test
-    fun singleTally_hasNoRoundSelector() {
+    fun singleTally_hasNoRoundHeadingOrSubtotal() {
         setScreen(UiTestFixtures.session())
 
-        composeRule.onNodeWithTag(ScoreEntryTestTags.ROUND_TABS).assertDoesNotExist()
-        composeRule.onNodeWithTag(ScoreEntryTestTags.ROUND_HEADING).assertDoesNotExist()
+        composeRule.onNodeWithTag(ScoreEntryTestTags.roundHeading(1)).assertDoesNotExist()
+        composeRule.onNodeWithTag(ScoreEntryTestTags.subtotalRow(1)).assertDoesNotExist()
     }
 
     @Test

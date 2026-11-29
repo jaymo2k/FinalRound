@@ -36,6 +36,7 @@ data class ProfileDraft(
     val categoryNames: List<String>,
     val roundMode: RoundMode,
     val roundCountText: String,
+    val winRule: WinRule = WinRule.HIGHEST_WINS,
 )
 
 /** A participant. List order is entry order. */

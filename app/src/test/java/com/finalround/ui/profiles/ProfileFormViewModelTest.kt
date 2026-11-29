@@ -8,6 +8,7 @@ import com.finalround.domain.ProfileDraftMapper
 import com.finalround.domain.ProfileValidator
 import com.finalround.domain.RoundMode
 import com.finalround.domain.ScoringCategory
+import com.finalround.domain.WinRule
 import com.finalround.fakes.FakeProfileRepository
 import com.finalround.ui.common.UiEvent
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -123,10 +124,32 @@ class ProfileFormViewModelTest {
             onNameChange("Root")
             onRoundModeChange(RoundMode.ROUND_BASED)
             onRoundCountChange("3")
+            onWinRuleChange(WinRule.LOWEST_WINS)
         }
 
         val restored = ProfileFormViewModel(handle, repo).uiState.value.draft
 
-        restored shouldBe ProfileDraft("Root", listOf(""), RoundMode.ROUND_BASED, "3")
+        restored shouldBe ProfileDraft("Root", listOf(""), RoundMode.ROUND_BASED, "3", WinRule.LOWEST_WINS)
+    }
+
+    @Test
+    fun winRuleDefaultsToHighest_andIsSavedAndPreFilled() = runTest {
+        val repo = FakeProfileRepository()
+        val create = vm(repo)
+        create.uiState.value.draft.winRule shouldBe WinRule.HIGHEST_WINS
+        create.onNameChange("Golf")
+        create.onCategoryNameChange(0, "Strokes")
+        create.onWinRuleChange(WinRule.LOWEST_WINS)
+        create.onSave()
+
+        val saved = repo.saveCalls.single()
+        saved.winRule shouldBe WinRule.LOWEST_WINS
+
+        // Editing pre-fills the stored rule, and switching it back is saved too.
+        val edit = vm(repo, profileId = repo.profiles.keys.single().value)
+        edit.uiState.value.draft.winRule shouldBe WinRule.LOWEST_WINS
+        edit.onWinRuleChange(WinRule.HIGHEST_WINS)
+        edit.onSave()
+        repo.saveCalls.last().winRule shouldBe WinRule.HIGHEST_WINS
     }
 }

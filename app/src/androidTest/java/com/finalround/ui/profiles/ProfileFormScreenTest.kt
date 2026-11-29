@@ -9,7 +9,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -26,6 +28,7 @@ import com.finalround.domain.ProfileDraft
 import com.finalround.domain.ProfileValidator
 import com.finalround.domain.RoundCountError
 import com.finalround.domain.RoundMode
+import com.finalround.domain.WinRule
 import com.finalround.ui.UiTestFixtures
 import org.junit.After
 import org.junit.Before
@@ -88,6 +91,7 @@ class ProfileFormScreenTest {
                     onRoundModeChange = { edit(state.draft.copy(roundMode = it)) },
                     onRoundCountChange = { edit(state.draft.copy(roundCountText = it)) },
                     onSave = { state = state.copy(errors = ProfileValidator.validate(state.draft)) },
+                    onWinRuleChange = { edit(state.draft.copy(winRule = it)) },
                 )
             }
         }
@@ -109,6 +113,22 @@ class ProfileFormScreenTest {
             .assertExists()
             .assertIsSelected()
         field(ProfileFormText.ROUND_COUNT_LABEL).performScrollTo().assertExists()
+    }
+
+    @Test
+    fun winnerIs_defaultsToHighest_andSwitchesToLowest() {
+        setForm(ProfileDraft("Golf", listOf("Strokes"), RoundMode.SINGLE_TALLY, ""))
+
+        composeRule.onNodeWithText(ProfileFormText.WIN_RULE_HEADING).performScrollTo().assertExists()
+        val highest = composeRule.onNodeWithTag(ProfileFormText.winRuleTag(WinRule.HIGHEST_WINS))
+        val lowest = composeRule.onNodeWithTag(ProfileFormText.winRuleTag(WinRule.LOWEST_WINS))
+        highest.assertIsSelected()
+        lowest.assertIsNotSelected()
+
+        lowest.performClick()
+
+        lowest.assertIsSelected()
+        highest.assertIsNotSelected()
     }
 
     @Test

@@ -7,9 +7,10 @@ import org.junit.Test
 class ScoreEntryScreenTextTest {
 
     @Test
-    fun `round tab and heading label the displayed round`() {
-        ScoreEntryText.roundTab(3) shouldBe "Round 3"
+    fun `round heading and subtotal labels name the round`() {
         ScoreEntryText.roundHeading(2, 5) shouldBe "Round 2 of 5"
+        ScoreEntryText.subtotalRow(1) shouldBe "Round 1 subtotal"
+        ScoreEntryText.subtotalCell("Ada", 2, 14) shouldBe "Ada, round 2 subtotal 14"
     }
 
     @Test

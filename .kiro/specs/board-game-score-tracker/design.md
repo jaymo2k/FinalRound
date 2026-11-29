@@ -21,7 +21,7 @@ All rules that can be expressed as pure functions live in a plain-Kotlin `domain
 
 ### Research notes
 
-- Saved state is tied to the task stack and is lost on force-stop, removal from recents, or reboot. Only disk persistence survives those events. Source: [Saved State module for ViewModel](https://developer.android.com/topic/libraries/architecture/viewmodel/viewmodel-savedstate). This is why Room holds the "last open session" marker. `SavedStateHandle` is used only for transient UI state, such as the selected Round and unsaved form text.
+- Saved state is tied to the task stack and is lost on force-stop, removal from recents, or reboot. Only disk persistence survives those events. Source: [Saved State module for ViewModel](https://developer.android.com/topic/libraries/architecture/viewmodel/viewmodel-savedstate). This is why Room holds the "last open session" marker. `SavedStateHandle` is used only for transient UI state, such as unsaved form text.
 - Compose separates system-initiated process death from a user dismissing the app. Losing in-progress form text after a user dismissal is acceptable. Source: [Save UI state in Compose](https://developer.android.com/develop/ui/compose/state-saving). Unsaved Game_Profile and Player forms therefore use `rememberSaveable`/`SavedStateHandle` only. Score entries are written straight to Room.
 - Kotest property tests run 1000 iterations by default, and the count can be set through `PropTestConfig`. Sources: [Property Test Functions](https://kotest.io/docs/proptest/property-test-functions.html), [Configuration](https://kotest.io/docs/proptest/property-test-config.html).
 
@@ -306,8 +306,8 @@ Each category row has "Move up" and "Move down" icon buttons with content descri
 #### Score entry layout (4.1–4.6)
 
 - Rows are Scoring_Categories and columns are Players. The grid is a horizontally scrollable `LazyColumn`: each row is a `Row` with a sticky category name and one `ScoreCell` per player. With 12 players it scrolls horizontally, and with 30 categories it scrolls vertically. The screen transposes the player-major `ScoreGrid.cellsFor` output for display.
-- Round-based sessions show a `ScrollableTabRow` above the grid with tabs "Round 1" … "Round N". A heading "Round k of N" shows the current round (4.3). The selected round lives in `SavedStateHandle`.
-- No totals are shown anywhere on this screen (4.6). The "Who Won" button sits in a bottom bar (8.1).
+- Round-based sessions stack every round in one `LazyColumn` under the sticky player header: a "Round k of N" heading, that round's category rows, then a "Round k subtotal" row with each player's running total through round k (empty = 0). The last round has no subtotal row, so the final totals stay hidden until Who Won (4.3, 4.6). `ScoreEntryViewModel.roundsFor` builds this.
+- No Player_Totals are shown on this screen (4.6); per-round subtotals of non-final rounds are allowed. The "Who Won" button sits in a bottom bar (8.1).
 
 #### `ScoreCell` composable (Req 5)
 
@@ -698,7 +698,7 @@ These cover behavior that properties do not:
 
 - Profile form fields are present (1.1). Round_Count is hidden in single-tally mode (1.8). Error text appears next to invalid fields (1.10).
 - Delete confirmations for profiles and sessions (2.5, 7.4). Tapping sessions routes to the right screen (7.2, 7.3).
-- Score entry: the Round tab switches the displayed round and the "Round k of N" label (4.3). No total text nodes are present (4.6). The Who Won button is present (8.1). The empty-entry dialog shows the count (8.3).
+- Score entry: every round shows with its "Round k of N" heading, and subtotal rows appear after every round except the last (4.3). No total text nodes are present (4.6). The Who Won button is present (8.1). The empty-entry dialog shows the count (8.3).
 - Stepper buttons are at least 48dp and have content descriptions (5.7). Accessibility checks are enabled across all screens.
 - Final screen: rows are in ranked order, subtotals are shown, and the winner/tie badge appears on the correct rows (8.5–8.8).
 

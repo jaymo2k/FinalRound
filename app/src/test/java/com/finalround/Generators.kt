@@ -173,13 +173,14 @@ fun Arb.Companion.profileDraft(): Arb<ProfileDraft> = arbitrary { rs: RandomSour
         categoryNames = r.rawNameList(Limits.CATEGORIES_MAX, Limits.CATEGORY_NAME_MAX),
         roundMode = RoundMode.entries.random(r),
         roundCountText = r.roundCountText(),
+        winRule = WinRule.entries.random(r),
     )
 }
 
 /**
  * Valid [GameProfile]s: trimmed name of 1..50 code points, 1..30 categories with unique
  * normalized trimmed names of 1..40 code points and distinct [CategoryId]s, Round_Count in 1..20
- * iff ROUND_BASED, and [WinRule.HIGHEST_WINS]. Names are stored trimmed, as a saved profile is.
+ * iff ROUND_BASED, and either [WinRule]. Names are stored trimmed, as a saved profile is.
  *
  * @param withId when false, [GameProfile.id] is null (an unsaved profile).
  */
@@ -199,7 +200,7 @@ fun Arb.Companion.validProfile(withId: Boolean = true): Arb<GameProfile> = arbit
         categories = categoryNames.mapIndexed { i, n -> ScoringCategory(CategoryId(firstCategoryId + i), n) },
         roundMode = roundMode,
         roundCount = if (roundMode == RoundMode.ROUND_BASED) r.nextInt(1, Limits.ROUND_COUNT_MAX + 1) else null,
-        winRule = WinRule.HIGHEST_WINS,
+        winRule = WinRule.entries.random(r),
     )
 }
 
@@ -250,8 +251,11 @@ private fun Random.scoreValue(): Int? = when (nextInt(10)) {
  * Sizes are biased small (most sessions have at most 6 × 6 × 5 cells) so 1000-iteration runs stay
  * fast; about one in ten sessions uses the full ranges, and the 12 × 30 × 20 maximum appears too.
  *
- * @param tieBiased when true, the top-scoring player's entries are copied to one or more other
- * players, so at least two players share the highest total (when there are 2+ players).
+ * Either [WinRule].
+ *
+ * @param tieBiased when true, the best-placed player's entries (per the session's [WinRule]) are
+ * copied to one or more other players, so at least two players share the best total (when there
+ * are 2+ players).
  */
 fun Arb.Companion.gameSession(tieBiased: Boolean = false): Arb<GameSession> = arbitrary { rs: RandomSource ->
     val r = rs.random
@@ -281,11 +285,14 @@ fun Arb.Companion.gameSession(tieBiased: Boolean = false): Arb<GameSession> = ar
         scores[ScoreKey(p.id, c.id, round)] = r.scoreValue()
     }
 
+    val winRule = WinRule.entries.random(r)
+
     if (tieBiased && players.size >= 2) {
         val totals = players.associate { p ->
             p.id to scores.entries.filter { it.key.playerId == p.id }.sumOf { it.value ?: 0 }
         }
-        val top = players.maxBy { totals.getValue(it.id) }
+        // The best-placed player under this session's rule.
+        val top = players.minWithOrNull(compareBy(winRule.totalComparator) { totals.getValue(it.id) })!!
         val others = players.filter { it.id != top.id }.shuffled(r)
         val copies = others.take(r.nextInt(1, others.size + 1))
         for (p in copies) for (c in categories) for (round in rounds) {
@@ -300,7 +307,7 @@ fun Arb.Companion.gameSession(tieBiased: Boolean = false): Arb<GameSession> = ar
         categories = categories,
         roundMode = roundMode,
         roundCount = effectiveRoundCount,
-        winRule = WinRule.HIGHEST_WINS,
+        winRule = winRule,
         players = players,
         scores = scores,
         status = SessionStatus.entries.random(r),

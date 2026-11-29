@@ -13,10 +13,10 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 /**
- * Property 20: Ranking is ordered highest to lowest.
+ * Property 20: Ranking is ordered best to worst per the session's [WinRule].
  *
  * For any [GameSession], `calculate(session).ranked` is a permutation of `session.players`, and
- * its totals are non-increasing. Totals are checked against an independent sum (null = 0) so the
+ * its totals are non-increasing (HIGHEST_WINS) or non-decreasing (LOWEST_WINS). Totals are checked against an independent sum (null = 0) so the
  * ordering is judged on the real totals, not on whatever the calculator reports.
  *
  * **Validates: Requirements 8.5**
@@ -44,8 +44,13 @@ class ScoreCalculatorRankingPropertyTest {
             }
             ranked.forEach { it.total shouldBe expectedTotals.getValue(it.player.id) }
 
-            // Totals are non-increasing (HIGHEST_WINS).
-            ranked.zipWithNext().forEach { (a, b) -> a.total shouldBeGreaterThanOrEqual b.total }
+            // Best first: non-increasing for HIGHEST_WINS, non-decreasing for LOWEST_WINS.
+            ranked.zipWithNext().forEach { (a, b) ->
+                when (session.winRule) {
+                    WinRule.HIGHEST_WINS -> a.total shouldBeGreaterThanOrEqual b.total
+                    WinRule.LOWEST_WINS -> b.total shouldBeGreaterThanOrEqual a.total
+                }
+            }
         }
     }
 }

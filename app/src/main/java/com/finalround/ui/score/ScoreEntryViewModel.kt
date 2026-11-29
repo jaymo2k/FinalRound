@@ -63,12 +63,24 @@ data class ScoreRowUi(
 /** The "N scores are empty" prompt shown by Who Won (Req 8.3). [emptyEntryCount] is always > 0. */
 data class EmptyEntryDialogState(val emptyEntryCount: Int)
 
+/**
+ * One Round of the grid. Every Round is shown on the same screen, in order (Req 4.3).
+ *
+ * @property rows exactly `ScoreGrid.cellsFor(session, round)`, with names and values attached.
+ * @property subtotals each Player's running total through this Round, i.e. Rounds 1..[round]
+ *   (empty counts as 0), in player order. Null for the last Round (and for single-tally
+ *   sessions), so the final Player_Totals stay hidden until Who Won (Req 4.6).
+ */
+data class RoundUi(
+    val round: Int,
+    val rows: List<ScoreRowUi>,
+    val subtotals: List<Int>?,
+)
+
 data class ScoreEntryUiState(
     val load: SessionLoad = SessionLoad.Loading,
-    /** The displayed Round, always within the session's rounds once loaded (Req 4.3). */
-    val selectedRound: Int = 1,
-    /** Exactly `ScoreGrid.cellsFor(session, selectedRound)`, with names and values attached. */
-    val rows: List<ScoreRowUi> = emptyList(),
+    /** Every Round in order; one entry for single-tally sessions. */
+    val rounds: List<RoundUi> = emptyList(),
     /** Non-null while the empty-entry prompt is shown (Req 8.3). */
     val emptyEntryDialog: EmptyEntryDialogState? = null,
     /** True while Who Won is marking the session finished; Who Won is ignored meanwhile. */
@@ -78,12 +90,15 @@ data class ScoreEntryUiState(
     val isRoundBased: Boolean get() = session?.roundMode == RoundMode.ROUND_BASED
     /** Number of Rounds; 1 for single-tally sessions. */
     val roundCount: Int get() = session?.rounds?.last ?: 1
+    /** Every grid row across all Rounds, in display order. */
+    val rows: List<ScoreRowUi> get() = rounds.flatMap { it.rows }
 }
 
 /**
  * Score entry screen (Req 4.1–4.6, 5.2–5.6, 6.1, 6.3, 6.6, 8.1–8.4).
  *
- * - Observes the session from the Session_Store; the selected Round lives in [SavedStateHandle].
+ * - Observes the session from the Session_Store and shows every Round at once, with a
+ *   per-Round subtotal after each Round except the last.
  * - Marks the session as last open once it first loads (Req 6.3), and clears the marker on
  *   intentional exit: [onBack] and Who Won.
  * - [onValueCommitted] writes to the store right away with no debounce (Req 6.1). Writes to the
@@ -142,16 +157,13 @@ class ScoreEntryViewModel(
 
     val uiState: StateFlow<ScoreEntryUiState> = combine(
         displayedLoad,
-        savedStateHandle.getStateFlow(KEY_SELECTED_ROUND, 1),
         _emptyEntryDialog,
         isFinishing,
-    ) { load, round, dialog, finishing ->
+    ) { load, dialog, finishing ->
         val session = (load as? SessionLoad.Loaded)?.session
-        val selectedRound = session?.let { round.coerceIn(it.rounds) } ?: round
         ScoreEntryUiState(
             load = load,
-            selectedRound = selectedRound,
-            rows = session?.let { rowsFor(it, selectedRound) }.orEmpty(),
+            rounds = session?.let { roundsFor(it) }.orEmpty(),
             emptyEntryDialog = dialog,
             isFinishing = finishing,
         )
@@ -159,13 +171,6 @@ class ScoreEntryViewModel(
 
     init {
         observeSession()
-    }
-
-    /** Switches the displayed Round (Req 4.3). Ignores rounds outside the session. */
-    fun onRoundSelected(round: Int) {
-        val session = currentSession() ?: return
-        if (round !in session.rounds) return
-        savedStateHandle[KEY_SELECTED_ROUND] = round
     }
 
     /**
@@ -326,7 +331,6 @@ class ScoreEntryViewModel(
     companion object {
         /** Nav argument name; matches [Destination.ScoreEntry.sessionId]. */
         const val ARG_SESSION_ID = "sessionId"
-        internal const val KEY_SELECTED_ROUND = "selectedRound"
 
         const val MSG_SESSION_MISSING = "This game no longer exists"
 
@@ -341,6 +345,25 @@ class ScoreEntryViewModel(
                     cells = keys.map { key ->
                         ScoreCellUi(key, categoryNames.getValue(key.categoryId), session.scores[key])
                     },
+                )
+            }
+        }
+
+        /**
+         * Every Round's rows, with per-Round subtotals after each Round except the last
+         * (Req 4.3, 4.6).
+         */
+        internal fun roundsFor(session: GameSession): List<RoundUi> {
+            val last = session.rounds.last
+            // Running total per player (player order) through the current round.
+            val runningTotals = IntArray(session.players.size)
+            return session.rounds.map { round ->
+                val rows = rowsFor(session, round)
+                rows.forEachIndexed { i, row -> runningTotals[i] += row.cells.sumOf { it.value ?: 0 } }
+                RoundUi(
+                    round = round,
+                    rows = rows,
+                    subtotals = if (round == last) null else runningTotals.toList(),
                 )
             }
         }

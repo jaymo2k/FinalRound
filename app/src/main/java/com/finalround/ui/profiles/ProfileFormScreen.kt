@@ -64,6 +64,8 @@ import com.finalround.domain.ProfileValidationResult
 import com.finalround.domain.ProfileValidator
 import com.finalround.domain.RoundCountError
 import com.finalround.domain.RoundMode
+import com.finalround.domain.WinRule
+import androidx.compose.ui.platform.testTag
 import com.finalround.ui.common.UiEvent
 import com.finalround.ui.theme.FinalRoundTheme
 import kotlinx.coroutines.launch
@@ -118,6 +120,7 @@ fun ProfileFormRoute(
         onRoundCountChange = viewModel::onRoundCountChange,
         onSave = viewModel::onSave,
         modifier = modifier,
+        onWinRuleChange = viewModel::onWinRuleChange,
     )
 }
 
@@ -143,6 +146,7 @@ fun ProfileFormScreen(
     onRoundCountChange: (String) -> Unit,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
+    onWinRuleChange: (WinRule) -> Unit = {},
 ) {
     val draft = uiState.draft
     val errors = uiState.errors
@@ -326,6 +330,24 @@ fun ProfileFormScreen(
                     modifier = Modifier.fillMaxWidth().focusRequester(roundCountFocus),
                 )
             }
+
+            Text(
+                text = ProfileFormText.WIN_RULE_HEADING,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+            val rules = WinRule.entries
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                rules.forEachIndexed { i, rule ->
+                    SegmentedButton(
+                        selected = draft.winRule == rule,
+                        onClick = { onWinRuleChange(rule) },
+                        shape = SegmentedButtonDefaults.itemShape(index = i, count = rules.size),
+                        label = { Text(ProfileFormText.winRuleLabel(rule)) },
+                        modifier = Modifier.testTag(ProfileFormText.winRuleTag(rule)),
+                    )
+                }
+            }
         }
     }
 }
@@ -395,6 +417,15 @@ object ProfileFormText {
         RoundMode.SINGLE_TALLY -> "Single tally"
         RoundMode.ROUND_BASED -> "Round-based"
     }
+
+    const val WIN_RULE_HEADING = "Winner is…"
+
+    fun winRuleLabel(rule: WinRule): String = when (rule) {
+        WinRule.HIGHEST_WINS -> "Highest score"
+        WinRule.LOWEST_WINS -> "Lowest score"
+    }
+
+    fun winRuleTag(rule: WinRule): String = "profileForm_winRule_${rule.name}"
 
     fun categoryLabel(index: Int): String = "Category ${index + 1}"
 

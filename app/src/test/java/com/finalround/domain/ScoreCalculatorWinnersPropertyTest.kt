@@ -10,7 +10,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 /**
- * Property 21: Winners are exactly the players with the highest total.
+ * Property 21: Winners are exactly the players with the best total: the highest under
+ * HIGHEST_WINS, the lowest under LOWEST_WINS.
  *
  * Expected totals are computed independently from `session.scores` (null counted as 0), and the
  * session generator is tie-biased so shared top totals are common.
@@ -31,8 +32,11 @@ class ScoreCalculatorWinnersPropertyTest {
                     .filter { it.key.playerId == p.id }
                     .sumOf { it.value ?: 0 }
             }
-            val maxTotal = expectedTotals.values.max()
-            val expectedWinners = expectedTotals.filterValues { it == maxTotal }.keys
+            val bestTotal = when (session.winRule) {
+                WinRule.HIGHEST_WINS -> expectedTotals.values.max()
+                WinRule.LOWEST_WINS -> expectedTotals.values.min()
+            }
+            val expectedWinners = expectedTotals.filterValues { it == bestTotal }.keys
 
             val result = ScoreCalculator.calculate(session)
 

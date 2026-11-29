@@ -11,6 +11,41 @@ class WinRuleTest {
     }
 
     @Test
+    fun lowest_wins_orders_totals_ascending() {
+        listOf(3, -5, 10, 0).sortedWith(WinRule.LOWEST_WINS.totalComparator) shouldBe listOf(-5, 0, 3, 10)
+    }
+
+    @Test
+    fun lowest_wins_session_ranks_and_crowns_the_lowest_total() {
+        val ada = Player(PlayerId(1), "Ada")
+        val bo = Player(PlayerId(2), "Bo")
+        val cy = Player(PlayerId(3), "Cy")
+        val c = ScoringCategory(CategoryId(10), "Strokes")
+        val session = GameSession(
+            id = SessionId(1),
+            sourceProfileId = null,
+            gameName = "Golf",
+            categories = listOf(c),
+            roundMode = RoundMode.SINGLE_TALLY,
+            roundCount = null,
+            winRule = WinRule.LOWEST_WINS,
+            players = listOf(ada, bo, cy),
+            scores = mapOf(
+                ScoreKey(ada.id, c.id, 1) to 72,
+                ScoreKey(bo.id, c.id, 1) to 68,
+                ScoreKey(cy.id, c.id, 1) to 80,
+            ),
+            status = SessionStatus.FINISHED,
+            createdAt = java.time.Instant.EPOCH,
+        )
+
+        val result = ScoreCalculator.calculate(session)
+
+        result.ranked.map { it.player.name } shouldBe listOf("Bo", "Ada", "Cy")
+        result.winners shouldBe setOf(bo.id)
+    }
+
+    @Test
     fun gameSession_rounds_defaults_to_single_round() {
         val base = GameSession(
             id = SessionId(1),

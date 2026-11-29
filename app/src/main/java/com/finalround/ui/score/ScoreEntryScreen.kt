@@ -35,14 +35,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -56,7 +54,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -92,11 +92,15 @@ object ScoreEntryText {
     const val BACK_TO_SCORES = "Back to scores"
     const val RETRY = "Retry"
 
-    /** Tab label, "Round k" (4.3). */
-    fun roundTab(round: Int): String = "Round $round"
-
-    /** Heading for the displayed round, "Round k of N" (4.3). */
+    /** Heading above each round's rows, "Round k of N" (4.3). */
     fun roundHeading(round: Int, roundCount: Int): String = "Round $round of $roundCount"
+
+    /** Label of the subtotal row after a round: the running total through that round. */
+    fun subtotalRow(round: Int): String = "Round $round subtotal"
+
+    /** Screen-reader label of one subtotal cell. */
+    fun subtotalCell(playerName: String, round: Int, subtotal: Int): String =
+        "$playerName, round $round subtotal $subtotal"
 
     /** "N scores are empty. Empty scores count as 0." (8.3). */
     fun emptyEntries(count: Int): String =
@@ -113,14 +117,14 @@ object ScoreEntryTestTags {
     const val VERTICAL_SCROLLBAR = "scoreEntry_verticalScrollbar"
     const val HORIZONTAL_SCROLLBAR = "scoreEntry_horizontalScrollbar"
     const val LOADING = "scoreEntry_loading"
-    const val ROUND_TABS = "scoreEntry_roundTabs"
-    const val ROUND_HEADING = "scoreEntry_roundHeading"
     const val WHO_WON = "scoreEntry_whoWon"
     const val EMPTY_DIALOG = "scoreEntry_emptyDialog"
     const val EMPTY_DIALOG_CONTINUE = "scoreEntry_emptyDialogContinue"
     const val EMPTY_DIALOG_BACK = "scoreEntry_emptyDialogBack"
-    fun roundTab(round: Int) = "scoreEntry_roundTab_$round"
-    fun categoryRow(categoryId: CategoryId) = "scoreEntry_row_${categoryId.value}"
+    fun roundHeading(round: Int) = "scoreEntry_roundHeading_$round"
+    fun subtotalRow(round: Int) = "scoreEntry_subtotal_$round"
+    fun subtotalCell(playerId: PlayerId, round: Int) = "scoreEntry_subtotal_${playerId.value}_$round"
+    fun categoryRow(categoryId: CategoryId, round: Int) = "scoreEntry_row_${categoryId.value}_$round"
     fun cell(key: ScoreKey) =
         "scoreEntry_cell_${key.playerId.value}_${key.categoryId.value}_${key.round}"
 }
@@ -188,7 +192,6 @@ fun ScoreEntryRoute(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
         onValueCommitted = viewModel::onValueCommitted,
-        onRoundSelected = viewModel::onRoundSelected,
         onWhoWon = viewModel::onWhoWon,
         onContinueWhoWon = viewModel::onContinueWhoWon,
         onDismissEmptyDialog = viewModel::onDismissEmptyDialog,
@@ -204,10 +207,11 @@ fun ScoreEntryRoute(
 /**
  * Score_Entry_Screen (Req 4.1–4.6, 6.6, 8.1, 8.3).
  *
- * Renders [ScoreEntryUiState.rows] (exactly `ScoreGrid.cellsFor(session, selectedRound)`) as
- * Scoring_Category rows × Player columns. The category-name column stays put while the player
- * columns scroll horizontally together; rows scroll vertically. Round-based sessions add a
- * round tab row and a "Round k of N" heading. No Player_Total is shown anywhere (4.6).
+ * Renders every Round of [ScoreEntryUiState.rounds] on one scrolling grid of Scoring_Category
+ * rows × Player columns. The category-name column stays put while the player columns scroll
+ * horizontally together; rows scroll vertically. Round-based sessions label each Round
+ * "Round k of N" and follow every Round except the last with a per-Round subtotal row. The
+ * final Player_Totals are never shown here (4.6).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -215,7 +219,6 @@ fun ScoreEntryScreen(
     uiState: ScoreEntryUiState,
     snackbarHostState: SnackbarHostState,
     onValueCommitted: (ScoreKey, Int?) -> Unit,
-    onRoundSelected: (Int) -> Unit,
     onWhoWon: () -> Unit,
     onContinueWhoWon: () -> Unit,
     onDismissEmptyDialog: () -> Unit,
@@ -278,22 +281,11 @@ fun ScoreEntryScreen(
                 )
                 // The ViewModel shows a message and navigates away; nothing to render meanwhile.
                 SessionLoad.Missing -> Unit
-                is SessionLoad.Loaded -> Column(Modifier.fillMaxSize()) {
-                    if (uiState.isRoundBased) {
-                        RoundSelector(
-                            selectedRound = uiState.selectedRound,
-                            roundCount = uiState.roundCount,
-                            onRoundSelected = onRoundSelected,
-                        )
-                    }
-                    ScoreGridTable(
-                        session = uiState.load.session,
-                        rows = uiState.rows,
-                        round = uiState.selectedRound,
-                        onValueCommitted = onValueCommitted,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                is SessionLoad.Loaded -> ScoreGridTable(
+                    session = uiState.load.session,
+                    rounds = uiState.rounds,
+                    onValueCommitted = onValueCommitted,
+                )
             }
         }
     }
@@ -307,70 +299,49 @@ fun ScoreEntryScreen(
     }
 }
 
-@Composable
-private fun RoundSelector(
-    selectedRound: Int,
-    roundCount: Int,
-    onRoundSelected: (Int) -> Unit,
-) {
-    PrimaryScrollableTabRow(
-        selectedTabIndex = (selectedRound - 1).coerceIn(0, roundCount - 1),
-        edgePadding = 8.dp,
-        modifier = Modifier.testTag(ScoreEntryTestTags.ROUND_TABS),
-    ) {
-        for (round in 1..roundCount) {
-            Tab(
-                selected = round == selectedRound,
-                onClick = { onRoundSelected(round) },
-                text = { Text(ScoreEntryText.roundTab(round)) },
-                modifier = Modifier.testTag(ScoreEntryTestTags.roundTab(round)),
-            )
-        }
-    }
-    Text(
-        text = ScoreEntryText.roundHeading(selectedRound, roundCount),
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .semantics { heading() }
-            .testTag(ScoreEntryTestTags.ROUND_HEADING),
-    )
-}
-
-/** One displayed grid row: a Scoring_Category and one cell per Player in player order. */
+/** One displayed grid row: a Scoring_Category in one Round, with one cell per Player in player order. */
 private data class CategoryRowUi(
+    val round: Int,
     val category: ScoringCategory,
     val cells: List<Pair<Player, ScoreCellUi>>,
 )
 
 /**
- * Transposes the player-major [rows] into category rows (categories down, players across).
- * Categories keep session order (4.5); players keep session order.
+ * Transposes the player-major [rows] of one Round into category rows (categories down, players
+ * across). Categories keep session order (4.5); players keep session order.
  */
-private fun categoryRows(categories: List<ScoringCategory>, rows: List<ScoreRowUi>): List<CategoryRowUi> =
+private fun categoryRows(
+    round: Int,
+    categories: List<ScoringCategory>,
+    rows: List<ScoreRowUi>,
+): List<CategoryRowUi> =
     categories.mapIndexed { index, category ->
         CategoryRowUi(
+            round = round,
             category = category,
             cells = rows.map { row -> row.player to row.cells[index] },
         )
     }
 
 /**
- * The grid. Each row is a sticky category name plus a horizontally scrollable strip of player
- * cells; all strips (and the header) share one [ScrollState], so the player columns stay aligned.
+ * The grid: every Round stacked vertically under one sticky player header. Each row is a sticky
+ * category name plus a horizontally scrollable strip of player cells; all strips (header,
+ * category rows, subtotal rows) share one [ScrollState], so the player columns stay aligned.
  */
 @Composable
 private fun ScoreGridTable(
     session: GameSession,
-    rows: List<ScoreRowUi>,
-    round: Int,
+    rounds: List<RoundUi>,
     onValueCommitted: (ScoreKey, Int?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val horizontalScroll = rememberScrollState()
-    // Round is only part of the a11y label for round-based sessions (4.4).
-    val labelRound = if (session.roundMode == RoundMode.ROUND_BASED) round else null
-    val categoryRows = remember(session.categories, rows) { categoryRows(session.categories, rows) }
+    val roundBased = session.roundMode == RoundMode.ROUND_BASED
+    val roundCount = rounds.size
+    val players = session.players
+    val categoryRowsByRound = remember(session.categories, rounds) {
+        rounds.map { categoryRows(it.round, session.categories, it.rows) }
+    }
     val listState = rememberLazyListState()
     val verticalMetrics by remember(listState) { derivedStateOf { listState.metrics() } }
     val horizontalMetrics by remember(horizontalScroll) { derivedStateOf { horizontalScroll.metrics() } }
@@ -386,17 +357,30 @@ private fun ScoreGridTable(
                 contentPadding = PaddingValues(bottom = 16.dp),
             ) {
                 stickyHeader(key = "header") {
-                    PlayerHeader(rows.map { it.player }, horizontalScroll)
+                    PlayerHeader(players, horizontalScroll)
                 }
-                // Keyed by category and round so no row state carries over between rounds.
-                items(categoryRows, key = { "${it.category.id.value}_$round" }) { row ->
-                    CategoryRow(
-                        row = row,
-                        labelRound = labelRound,
-                        horizontalScroll = horizontalScroll,
-                        onValueCommitted = onValueCommitted,
-                    )
-                    HorizontalDivider()
+                rounds.forEachIndexed { index, round ->
+                    if (roundBased) {
+                        item(key = "heading_${round.round}") {
+                            RoundHeading(round.round, roundCount)
+                        }
+                    }
+                    // Keyed by category and round so each cell keeps its own state.
+                    items(categoryRowsByRound[index], key = { "${it.category.id.value}_${it.round}" }) { row ->
+                        CategoryRow(
+                            row = row,
+                            // Round is only part of the a11y label for round-based sessions (4.4).
+                            labelRound = if (roundBased) row.round else null,
+                            horizontalScroll = horizontalScroll,
+                            onValueCommitted = onValueCommitted,
+                        )
+                        HorizontalDivider()
+                    }
+                    round.subtotals?.let { subtotals ->
+                        item(key = "subtotal_${round.round}") {
+                            SubtotalRow(round.round, players, subtotals, horizontalScroll)
+                        }
+                    }
                 }
             }
             // Beside the grid rather than over it, so it never covers the last column's Stepper.
@@ -444,6 +428,76 @@ private fun PlayerHeader(players: List<Player>, horizontalScroll: ScrollState) {
     }
 }
 
+/** "Round k of N" above each Round's rows (4.3). */
+@Composable
+private fun RoundHeading(round: Int, roundCount: Int) {
+    Text(
+        text = ScoreEntryText.roundHeading(round, roundCount),
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 4.dp)
+            .semantics { heading() }
+            .testTag(ScoreEntryTestTags.roundHeading(round)),
+    )
+}
+
+/**
+ * Each Player's running total through one Round, aligned under their column. Shown after every Round except
+ * the last, so the final totals stay hidden until Who Won (4.6).
+ */
+@Composable
+private fun SubtotalRow(
+    round: Int,
+    players: List<Player>,
+    subtotals: List<Int>,
+    horizontalScroll: ScrollState,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag(ScoreEntryTestTags.subtotalRow(round)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = ScoreEntryText.subtotalRow(round),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .width(NAME_COLUMN_WIDTH)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    // Each cell announces its own label, so this is decorative for screen readers.
+                    .clearAndSetSemantics { },
+            )
+            Row(Modifier.horizontalScroll(horizontalScroll)) {
+                players.forEachIndexed { index, player ->
+                    val subtotal = subtotals[index]
+                    Text(
+                        text = subtotal.toString(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            // Centered under the score field, not the Stepper.
+                            .width(CELL_COLUMN_WIDTH)
+                            .padding(start = 4.dp, end = SCORE_STEPPER_WIDTH + 4.dp)
+                            .clearAndSetSemantics {
+                                contentDescription = ScoreEntryText.subtotalCell(player.name, round, subtotal)
+                            }
+                            .testTag(ScoreEntryTestTags.subtotalCell(player.id, round)),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun HeaderText(text: String, modifier: Modifier) {
     Text(
@@ -466,7 +520,7 @@ private fun CategoryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag(ScoreEntryTestTags.categoryRow(row.category.id)),
+            .testTag(ScoreEntryTestTags.categoryRow(row.category.id, row.round)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(modifier = Modifier.width(NAME_COLUMN_WIDTH)) {
@@ -569,12 +623,10 @@ private fun ScoreEntryScreenPreview() {
         ScoreEntryScreen(
             uiState = ScoreEntryUiState(
                 load = SessionLoad.Loaded(session),
-                selectedRound = 1,
-                rows = ScoreEntryViewModel.rowsFor(session, 1),
+                rounds = ScoreEntryViewModel.roundsFor(session),
             ),
             snackbarHostState = remember { SnackbarHostState() },
             onValueCommitted = { _, _ -> },
-            onRoundSelected = {},
             onWhoWon = {},
             onContinueWhoWon = {},
             onDismissEmptyDialog = {},
